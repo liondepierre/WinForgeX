@@ -9,6 +9,7 @@ use crate::disk::{erase_disk_mbr, DiskInfo, Filesystem};
 use crate::error::{Error, Result};
 use crate::plan::build_write_plan;
 use crate::progress::{CancelToken, ProgressEvent, ProgressSink};
+use crate::unattend::{write_answer_files, UnattendOptions};
 use crate::wim::{
     split_wim_raw, write_patched_wim_raw, DEFAULT_SWM_MAX_PART_SIZE, FAT32_MAX_FILE_SIZE,
 };
@@ -17,6 +18,7 @@ use crate::wim::{
 pub struct WriteOptions {
     pub filesystem: Filesystem,
     pub patch_win11: bool,
+    pub unattend: UnattendOptions,
 }
 
 #[derive(Clone, Debug)]
@@ -246,6 +248,14 @@ pub fn execute_write(
             size: entry.size,
             overall_copied,
             overall_total,
+        });
+    }
+
+    let answer_files = write_answer_files(dest_root, options.unattend)?;
+    for rel in answer_files {
+        files_written += 1;
+        sink.on_event(ProgressEvent::Log {
+            message: format!("Wrote {rel}"),
         });
     }
 

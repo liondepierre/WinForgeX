@@ -13,7 +13,7 @@ static NSColor *wfxDimGreen(void) {
     return [NSColor colorWithDeviceRed:0.0 green:0.72 blue:0.19 alpha:1.0];
 }
 static NSColor *wfxMutedGreen(void) {
-    return [NSColor colorWithDeviceRed:0.0 green:0.42 blue:0.11 alpha:1.0];
+    return [NSColor colorWithDeviceRed:0.0 green:0.56 blue:0.16 alpha:1.0];
 }
 static NSColor *wfxBorder(void) {
     return [NSColor colorWithDeviceRed:0.0 green:1.0 blue:0.255 alpha:0.38];
@@ -126,6 +126,65 @@ static NSFont *wfxMonoDigits(CGFloat size) {
 }
 @end
 
+@interface WFXCheckbox : NSButton
+@end
+
+@implementation WFXCheckbox
+- (instancetype)initWithFrame:(NSRect)frame title:(NSString *)title {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    self.buttonType = NSButtonTypeSwitch;
+    self.bordered = NO;
+    self.title = title;
+    self.font = [NSFont systemFontOfSize:12];
+    return self;
+}
+- (void)setState:(NSControlStateValue)state {
+    [super setState:state];
+    [self setNeedsDisplay:YES];
+}
+- (void)setEnabled:(BOOL)enabled {
+    [super setEnabled:enabled];
+    [self setNeedsDisplay:YES];
+}
+- (void)drawRect:(NSRect)dirtyRect {
+    BOOL checked = (self.state == NSControlStateValueOn);
+    BOOL enabled = self.isEnabled;
+    CGFloat boxSize = 15.0;
+    NSRect box = NSMakeRect(1.0, floor((self.bounds.size.height - boxSize) / 2.0), boxSize, boxSize);
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:box xRadius:3.5 yRadius:3.5];
+
+    if (checked) {
+        [(enabled ? wfxGreen() : wfxMutedGreen()) setFill];
+        [path fill];
+        NSBezierPath *check = [NSBezierPath bezierPath];
+        check.lineWidth = 2.0;
+        check.lineCapStyle = NSLineCapStyleRound;
+        check.lineJoinStyle = NSLineJoinStyleRound;
+        [check moveToPoint:NSMakePoint(box.origin.x + 3.5, box.origin.y + 7.5)];
+        [check lineToPoint:NSMakePoint(box.origin.x + 6.5, box.origin.y + 4.0)];
+        [check lineToPoint:NSMakePoint(box.origin.x + 11.8, box.origin.y + 11.2)];
+        [wfxBlack() setStroke];
+        [check stroke];
+    } else {
+        [wfxSurface() setFill];
+        [path fill];
+        [(enabled ? [wfxGreen() colorWithAlphaComponent:0.78] : wfxMutedGreen()) setStroke];
+        path.lineWidth = 1.4;
+        [path stroke];
+    }
+
+    NSColor *textColor = enabled ? wfxGreen() : wfxMutedGreen();
+    NSDictionary *attrs = @{
+        NSForegroundColorAttributeName: textColor,
+        NSFontAttributeName: self.font ?: [NSFont systemFontOfSize:12]
+    };
+    NSSize textSize = [self.title sizeWithAttributes:attrs];
+    CGFloat textY = floor((self.bounds.size.height - textSize.height) / 2.0);
+    [self.title drawAtPoint:NSMakePoint(boxSize + 9.0, textY) withAttributes:attrs];
+}
+@end
+
 @interface WFXButton : NSButton
 @property (nonatomic) BOOL primaryStyle;
 @end
@@ -198,7 +257,11 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     NSPopUpButton *_diskPopup;
     NSMutableArray<NSString *> *_diskIDs;
     NSSegmentedControl *_fsControl;
-    NSButton *_patchCheck;
+    WFXCheckbox *_patchCheck;
+    WFXCheckbox *_bypassMSACheck;
+    WFXCheckbox *_telemetryCheck;
+    WFXCheckbox *_skipOOBECheck;
+    WFXCheckbox *_unlockEditionsCheck;
     WFXButton *_chooseBtn;
     WFXButton *_refreshBtn;
     WFXButton *_inspectBtn;
@@ -273,7 +336,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
 }
 
 - (void)buildWindow {
-    NSRect frame = NSMakeRect(0, 0, 440, 656);
+    NSRect frame = NSMakeRect(0, 0, 448, 752);
     _window = [[NSWindow alloc] initWithContentRect:frame
                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
                                             backing:NSBackingStoreBuffered
@@ -296,26 +359,26 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     CGFloat pad = 20.0;
     CGFloat w = frame.size.width - pad * 2.0;
 
-    // Header row (y = 568..612)
-    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 568, 44, 44)];
+    // Header row (y = 664..708)
+    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 664, 44, 44)];
     iconView.image = NSApp.applicationIconImage;
     iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
     [root addSubview:iconView];
 
     NSTextField *titleLbl = wfxLabel(@"WinForgeX", 20, wfxGreen(), YES, NSTextAlignmentLeft);
-    titleLbl.frame = NSMakeRect(pad + 54, 588, w - 54, 24);
+    titleLbl.frame = NSMakeRect(pad + 54, 684, w - 54, 24);
     [root addSubview:titleLbl];
 
     NSTextField *subLbl = wfxLabel(@"Offline · Pure Rust Core · Zero Telemetry", 11, wfxMutedGreen(), NO, NSTextAlignmentLeft);
-    subLbl.frame = NSMakeRect(pad + 54, 571, w - 54, 16);
+    subLbl.frame = NSMakeRect(pad + 54, 667, w - 54, 16);
     [root addSubview:subLbl];
 
-    // Windows Image (label y = 536..554, input y = 502..530)
+    // Windows Image (label y = 632..650, input y = 598..626)
     NSTextField *isoLbl = wfxLabel(@"Windows Image", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    isoLbl.frame = NSMakeRect(pad, 536, w, 18);
+    isoLbl.frame = NSMakeRect(pad, 632, w, 18);
     [root addSubview:isoLbl];
 
-    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 502, w - 92, 28)];
+    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 598, w - 92, 28)];
     WFXPaddedTextFieldCell *paddedCell = [[WFXPaddedTextFieldCell alloc] initTextCell:@""];
     paddedCell.editable = YES;
     paddedCell.selectable = YES;
@@ -340,17 +403,17 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
             attributes:@{NSForegroundColorAttributeName: wfxMutedGreen(), NSFontAttributeName: wfxMono(11.5)}];
     [root addSubview:_isoField];
 
-    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 502, 84, 28) title:@"Choose..." primary:NO];
+    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 598, 84, 28) title:@"Choose..." primary:NO];
     _chooseBtn.target = self;
     _chooseBtn.action = @selector(chooseISO:);
     [root addSubview:_chooseBtn];
 
-    // Target Device (label y = 470..488, popup y = 436..464)
+    // Target Device (label y = 566..584, popup y = 532..560)
     NSTextField *diskLbl = wfxLabel(@"Target Device (External USB Only)", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    diskLbl.frame = NSMakeRect(pad, 470, w, 18);
+    diskLbl.frame = NSMakeRect(pad, 566, w, 18);
     [root addSubview:diskLbl];
 
-    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 436, w - 92, 28)];
+    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 532, w - 92, 28)];
     diskWrap.wantsLayer = YES;
     diskWrap.layer.cornerRadius = 6.0;
     diskWrap.layer.borderWidth = 1.0;
@@ -367,40 +430,54 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     }
     [diskWrap addSubview:_diskPopup];
 
-    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 436, 84, 28) title:@"Refresh" primary:NO];
+    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 532, 84, 28) title:@"Refresh" primary:NO];
     _refreshBtn.target = self;
     _refreshBtn.action = @selector(refreshDisks:);
     [root addSubview:_refreshBtn];
 
-    // File System (label y = 404..422, control y = 372..398)
+    // File System (label y = 500..518, control y = 468..494)
     NSTextField *fsLbl = wfxLabel(@"File System", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    fsLbl.frame = NSMakeRect(pad, 404, w, 18);
+    fsLbl.frame = NSMakeRect(pad, 500, w, 18);
     [root addSubview:fsLbl];
 
     _fsControl = [NSSegmentedControl segmentedControlWithLabels:@[@"FAT32  (Auto-split >4 GB)", @"ExFAT"]
                                                   trackingMode:NSSegmentSwitchTrackingSelectOne
                                                         target:nil
                                                         action:nil];
-    _fsControl.frame = NSMakeRect(pad, 372, w, 26);
+    _fsControl.frame = NSMakeRect(pad, 468, w, 26);
     _fsControl.selectedSegment = 0;
     if (@available(macOS 10.12.2, *)) {
         _fsControl.selectedSegmentBezelColor = wfxMutedGreen();
     }
     [root addSubview:_fsControl];
 
-    // Win11 patch checkbox (y = 342..362)
-    _patchCheck = [NSButton checkboxWithTitle:@"Patch Windows 11 requirements (TPM / RAM / Secure Boot)" target:nil action:nil];
-    _patchCheck.frame = NSMakeRect(pad, 342, w, 20);
-    if (@available(macOS 10.14, *)) {
-        _patchCheck.contentTintColor = wfxGreen();
-    }
-    _patchCheck.attributedTitle = [[NSAttributedString alloc]
-        initWithString:@"Patch Windows 11 requirements (TPM / RAM / Secure Boot)"
-            attributes:@{NSForegroundColorAttributeName: wfxGreen(), NSFontAttributeName: [NSFont systemFontOfSize:12]}];
+    // Options checkboxes (label y = 436..454, boxes y = 410..314)
+    NSTextField *optLbl = wfxLabel(@"Options", 12, wfxGreen(), YES, NSTextAlignmentLeft);
+    optLbl.frame = NSMakeRect(pad, 436, w, 18);
+    [root addSubview:optLbl];
+
+    _patchCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 410, w, 20)
+                                               title:@"Patch Windows 11 requirements (TPM / RAM / Secure Boot)"];
     [root addSubview:_patchCheck];
 
-    // Log console (y = 166..328, height 162)
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, 166, w, 162)];
+    _bypassMSACheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 386, w, 20)
+                                                   title:@"Bypass Microsoft account (offline local account)"];
+    [root addSubview:_bypassMSACheck];
+
+    _telemetryCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 362, w, 20)
+                                                   title:@"Disable telemetry & tracking prompts"];
+    [root addSubview:_telemetryCheck];
+
+    _skipOOBECheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 338, w, 20)
+                                                  title:@"Skip Wi-Fi, EULA & OOBE setup screens"];
+    [root addSubview:_skipOOBECheck];
+
+    _unlockEditionsCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 314, w, 20)
+                                                        title:@"Unlock all Windows editions (sources/ei.cfg)"];
+    [root addSubview:_unlockEditionsCheck];
+
+    // Log console (y = 154..298, height 144)
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, 154, w, 144)];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = YES;
@@ -411,7 +488,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     scroll.layer.borderColor = wfxCG(wfxBorder());
     scroll.layer.backgroundColor = wfxCG(wfxSurface());
 
-    _logView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, w, 162)];
+    _logView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, w, 144)];
     _logView.editable = NO;
     _logView.selectable = YES;
     _logView.drawsBackground = YES;
@@ -423,45 +500,45 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     scroll.documentView = _logView;
     [root addSubview:scroll];
 
-    // Current file progress (labels y = 138..154, bar y = 122..134)
+    // Current file progress (labels y = 130..146, bar y = 114..126)
     _fileLabel = wfxLabel(@"Ready", 11, wfxDimGreen(), NO, NSTextAlignmentLeft);
-    _fileLabel.frame = NSMakeRect(pad, 138, w - 185, 16);
+    _fileLabel.frame = NSMakeRect(pad, 130, w - 185, 16);
     [root addSubview:_fileLabel];
 
     _fileStatsLabel = wfxLabel(@"", 11, wfxGreen(), NO, NSTextAlignmentRight);
     _fileStatsLabel.font = wfxMonoDigits(11);
-    _fileStatsLabel.frame = NSMakeRect(pad + w - 185, 138, 185, 16);
+    _fileStatsLabel.frame = NSMakeRect(pad + w - 185, 130, 185, 16);
     [root addSubview:_fileStatsLabel];
 
-    _fileBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, 122, w, 12)];
+    _fileBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, 114, w, 12)];
     [root addSubview:_fileBar];
 
-    // Overall progress (labels y = 98..114, bar y = 82..94)
+    // Overall progress (labels y = 90..106, bar y = 74..86)
     _overallMetaLabel = wfxLabel(@"Overall", 11, wfxDimGreen(), NO, NSTextAlignmentLeft);
     _overallMetaLabel.font = wfxMonoDigits(11);
-    _overallMetaLabel.frame = NSMakeRect(pad, 98, w - 132, 16);
+    _overallMetaLabel.frame = NSMakeRect(pad, 90, w - 132, 16);
     [root addSubview:_overallMetaLabel];
 
     _timerLabel = wfxLabel(@"00:00", 11, wfxDimGreen(), NO, NSTextAlignmentRight);
     _timerLabel.font = wfxMonoDigits(11);
-    _timerLabel.frame = NSMakeRect(pad + w - 132, 98, 70, 16);
+    _timerLabel.frame = NSMakeRect(pad + w - 132, 90, 70, 16);
     [root addSubview:_timerLabel];
 
     _overallPctLabel = wfxLabel(@"0.0%", 11, wfxGreen(), NO, NSTextAlignmentRight);
     _overallPctLabel.font = wfxMonoDigits(11);
-    _overallPctLabel.frame = NSMakeRect(pad + w - 58, 98, 58, 16);
+    _overallPctLabel.frame = NSMakeRect(pad + w - 58, 90, 58, 16);
     [root addSubview:_overallPctLabel];
 
-    _overallBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, 82, w, 12)];
+    _overallBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, 74, w, 12)];
     [root addSubview:_overallBar];
 
-    // Action buttons (y = 34..66)
-    _inspectBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad, 34, 118, 32) title:@"Inspect ISO" primary:NO];
+    // Action buttons (y = 32..64)
+    _inspectBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad, 32, 118, 32) title:@"Inspect ISO" primary:NO];
     _inspectBtn.target = self;
     _inspectBtn.action = @selector(inspectAction:);
     [root addSubview:_inspectBtn];
 
-    _startBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 168, 34, 168, 32) title:@"Start" primary:YES];
+    _startBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 168, 32, 168, 32) title:@"Start" primary:YES];
     _startBtn.target = self;
     _startBtn.action = @selector(startOrStopAction:);
     [root addSubview:_startBtn];
@@ -554,6 +631,10 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     _refreshBtn.enabled = !busy;
     _fsControl.enabled = !busy;
     _patchCheck.enabled = !busy;
+    _bypassMSACheck.enabled = !busy;
+    _telemetryCheck.enabled = !busy;
+    _skipOOBECheck.enabled = !busy;
+    _unlockEditionsCheck.enabled = !busy;
     _inspectBtn.enabled = !busy;
     _startBtn.title = busy ? @"Stop" : @"Start";
     _startBtn.primaryStyle = !busy;
@@ -573,6 +654,14 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     _timerLabel.stringValue = wfxFormatDuration(CFAbsoluteTimeGetCurrent() - _startTime);
 }
 
+- (void)appendOptionFlagsTo:(NSMutableArray<NSString *> *)args {
+    if (_patchCheck.state == NSControlStateValueOn) [args addObject:@"--patch-win11"];
+    if (_bypassMSACheck.state == NSControlStateValueOn) [args addObject:@"--bypass-msa"];
+    if (_telemetryCheck.state == NSControlStateValueOn) [args addObject:@"--disable-telemetry"];
+    if (_skipOOBECheck.state == NSControlStateValueOn) [args addObject:@"--skip-oobe"];
+    if (_unlockEditionsCheck.state == NSControlStateValueOn) [args addObject:@"--unlock-editions"];
+}
+
 - (void)inspectAction:(id)sender {
     if (_running) return;
     NSString *iso = [_isoField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -581,7 +670,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
         return;
     }
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:@"--iso", iso, @"--fs", (_fsControl.selectedSegment == 0 ? @"fat32" : @"exfat"), @"--dry-run", @"--events", nil];
-    if (_patchCheck.state == NSControlStateValueOn) [args addObject:@"--patch-win11"];
+    [self appendOptionFlagsTo:args];
     [self appendLog:@"[inspect] Scanning source..."];
     [self runEngineWithArgs:args isDryRun:YES];
 }
@@ -615,7 +704,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     if ([confirm runModal] != NSAlertSecondButtonReturn) return;
 
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:@"--iso", iso, @"--disk", diskID, @"--fs", fs, @"--yes", @"--events", nil];
-    if (_patchCheck.state == NSControlStateValueOn) [args addObject:@"--patch-win11"];
+    [self appendOptionFlagsTo:args];
     _fileBar.fraction = 0.0;
     _overallBar.fraction = 0.0;
     _fileStatsLabel.stringValue = @"";

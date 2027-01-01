@@ -11,6 +11,7 @@ use winforgex_core::plan::{build_write_plan, WritePlan};
 use winforgex_core::progress::{
     format_bytes, format_duration, format_eta, CancelToken, ProgressEvent, ProgressSink,
 };
+use winforgex_core::unattend::UnattendOptions;
 use winforgex_core::writer::{execute_write, WriteOptions};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -44,6 +45,10 @@ struct CliArgs {
     disk: Option<String>,
     fs: Option<Filesystem>,
     patch_win11: bool,
+    bypass_msa: bool,
+    disable_telemetry: bool,
+    skip_oobe: bool,
+    unlock_editions: bool,
     allow_all_disks: bool,
     dry_run: bool,
     list_disks: bool,
@@ -63,6 +68,10 @@ fn parse_args() -> Result<CliArgs> {
             disk: None,
             fs: None,
             patch_win11: false,
+            bypass_msa: false,
+            disable_telemetry: false,
+            skip_oobe: false,
+            unlock_editions: false,
             allow_all_disks: false,
             dry_run: false,
             list_disks: false,
@@ -80,6 +89,10 @@ fn parse_args() -> Result<CliArgs> {
         disk: None,
         fs: None,
         patch_win11: false,
+        bypass_msa: false,
+        disable_telemetry: false,
+        skip_oobe: false,
+        unlock_editions: false,
         allow_all_disks: false,
         dry_run: false,
         list_disks: false,
@@ -118,6 +131,10 @@ fn parse_args() -> Result<CliArgs> {
                 args.fs = Some(Filesystem::parse(val)?);
             }
             "--patch-win11" => args.patch_win11 = true,
+            "--bypass-msa" => args.bypass_msa = true,
+            "--disable-telemetry" => args.disable_telemetry = true,
+            "--skip-oobe" => args.skip_oobe = true,
+            "--unlock-editions" => args.unlock_editions = true,
             "--allow-all-disks" => args.allow_all_disks = true,
             "--dry-run" => args.dry_run = true,
             "--list-disks" => args.list_disks = true,
@@ -216,6 +233,10 @@ fn print_help() {
     println!("  --disk <ID>          Target whole disk (e.g. disk4 or /dev/disk4)");
     println!("  --fs <TYPE>          Filesystem: fat32 (default) or exfat");
     println!("  --patch-win11        Patch install.wim XML in memory to bypass Win11 checks");
+    println!("  --bypass-msa         Bypass Microsoft account requirement (offline local account)");
+    println!("  --disable-telemetry  Disable optional Windows telemetry & tracking prompts");
+    println!("  --skip-oobe          Skip EULA, OEM registration, and Wi-Fi prompt screens");
+    println!("  --unlock-editions    Write sources/ei.cfg to unlock edition selection");
     println!("  --dry-run            Inspect ISO, WIM images, and split plan without erasing");
     println!("  --list-disks         Print available target disks (tab-separated)");
     println!("  --events             Emit structured tab-separated progress lines");
@@ -714,6 +735,14 @@ fn run() -> Result<()> {
         }
     }
 
+    let unattend = UnattendOptions {
+        bypass_win11_hw: patch_win11,
+        bypass_msa: args.bypass_msa,
+        disable_telemetry: args.disable_telemetry,
+        skip_oobe: args.skip_oobe,
+        unlock_editions: args.unlock_editions,
+    };
+
     let started = Instant::now();
     let result = if args.events {
         let mut sink = EventProgress::new();
@@ -723,6 +752,7 @@ fn run() -> Result<()> {
             &WriteOptions {
                 filesystem,
                 patch_win11,
+                unattend,
             },
             &cancel,
             &mut sink,
@@ -735,6 +765,7 @@ fn run() -> Result<()> {
             &WriteOptions {
                 filesystem,
                 patch_win11,
+                unattend,
             },
             &cancel,
             &mut progress,
