@@ -269,6 +269,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     WFXCheckbox *_skipOOBECheck;
     WFXCheckbox *_unlockEditionsCheck;
     WFXCheckbox *_ejectWhenDoneCheck;
+    WFXCheckbox *_keepAwakeCheck;
     WFXButton *_chooseBtn;
     WFXButton *_refreshBtn;
     WFXButton *_inspectBtn;
@@ -286,9 +287,11 @@ typedef NS_ENUM(NSInteger, WFXMode) {
 
     NSTask *_activeTask;
     NSTimer *_elapsedTimer;
+    id<NSObject> _sleepActivity;
     CFAbsoluteTime _startTime;
     BOOL _running;
     BOOL _didEject;
+    NSUInteger _logLineCount;
 }
 
 - (NSString *)enginePath {
@@ -320,6 +323,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
 }
 
 - (void)applicationWillTerminate:(NSNotification *)note {
+    [self endSleepAssertionLog:NO];
     [self stopActiveTask];
 }
 
@@ -345,7 +349,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
 }
 
 - (void)buildWindow {
-    NSRect frame = NSMakeRect(0, 0, 448, 776);
+    NSRect frame = NSMakeRect(0, 0, 448, 800);
     _window = [[NSWindow alloc] initWithContentRect:frame
                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
                                             backing:NSBackingStoreBuffered
@@ -368,26 +372,26 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     CGFloat pad = 20.0;
     CGFloat w = frame.size.width - pad * 2.0;
 
-    // Header row (y = 688..732)
-    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 688, 44, 44)];
+    // Header row (y = 712..756)
+    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 712, 44, 44)];
     iconView.image = NSApp.applicationIconImage;
     iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
     [root addSubview:iconView];
 
     NSTextField *titleLbl = wfxLabel(@"WinForgeX", 20, wfxGreen(), YES, NSTextAlignmentLeft);
-    titleLbl.frame = NSMakeRect(pad + 54, 708, w - 54, 24);
+    titleLbl.frame = NSMakeRect(pad + 54, 732, w - 54, 24);
     [root addSubview:titleLbl];
 
     NSTextField *subLbl = wfxLabel(@"Offline · Pure Rust Core · Zero Telemetry", 11, wfxMutedGreen(), NO, NSTextAlignmentLeft);
-    subLbl.frame = NSMakeRect(pad + 54, 691, w - 54, 16);
+    subLbl.frame = NSMakeRect(pad + 54, 715, w - 54, 16);
     [root addSubview:subLbl];
 
-    // Windows Image (label y = 656..674, input y = 622..650)
+    // Windows Image (label y = 680..698, input y = 646..674)
     NSTextField *isoLbl = wfxLabel(@"Windows Image", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    isoLbl.frame = NSMakeRect(pad, 656, w, 18);
+    isoLbl.frame = NSMakeRect(pad, 680, w, 18);
     [root addSubview:isoLbl];
 
-    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 622, w - 92, 28)];
+    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 646, w - 92, 28)];
     WFXPaddedTextFieldCell *paddedCell = [[WFXPaddedTextFieldCell alloc] initTextCell:@""];
     paddedCell.editable = YES;
     paddedCell.selectable = YES;
@@ -412,17 +416,17 @@ typedef NS_ENUM(NSInteger, WFXMode) {
             attributes:@{NSForegroundColorAttributeName: wfxMutedGreen(), NSFontAttributeName: wfxMono(11.5)}];
     [root addSubview:_isoField];
 
-    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 622, 84, 28) title:@"Choose..." primary:NO];
+    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 646, 84, 28) title:@"Choose..." primary:NO];
     _chooseBtn.target = self;
     _chooseBtn.action = @selector(chooseISO:);
     [root addSubview:_chooseBtn];
 
-    // Target Device (label y = 590..608, popup y = 556..584)
+    // Target Device (label y = 614..632, popup y = 580..608)
     NSTextField *diskLbl = wfxLabel(@"Target Device (External USB Only)", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    diskLbl.frame = NSMakeRect(pad, 590, w, 18);
+    diskLbl.frame = NSMakeRect(pad, 614, w, 18);
     [root addSubview:diskLbl];
 
-    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 556, w - 92, 28)];
+    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 580, w - 92, 28)];
     diskWrap.wantsLayer = YES;
     diskWrap.layer.cornerRadius = 6.0;
     diskWrap.layer.borderWidth = 1.0;
@@ -439,55 +443,60 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     }
     [diskWrap addSubview:_diskPopup];
 
-    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 556, 84, 28) title:@"Refresh" primary:NO];
+    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 580, 84, 28) title:@"Refresh" primary:NO];
     _refreshBtn.target = self;
     _refreshBtn.action = @selector(refreshDisks:);
     [root addSubview:_refreshBtn];
 
-    // File System (label y = 524..542, control y = 492..518)
+    // File System (label y = 548..566, control y = 516..542)
     NSTextField *fsLbl = wfxLabel(@"File System", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    fsLbl.frame = NSMakeRect(pad, 524, w, 18);
+    fsLbl.frame = NSMakeRect(pad, 548, w, 18);
     [root addSubview:fsLbl];
 
     _fsControl = [NSSegmentedControl segmentedControlWithLabels:@[@"FAT32  (Auto-split >4 GB)", @"ExFAT"]
                                                   trackingMode:NSSegmentSwitchTrackingSelectOne
                                                         target:nil
                                                         action:nil];
-    _fsControl.frame = NSMakeRect(pad, 492, w, 26);
+    _fsControl.frame = NSMakeRect(pad, 516, w, 26);
     _fsControl.selectedSegment = 0;
     if (@available(macOS 10.12.2, *)) {
         _fsControl.selectedSegmentBezelColor = wfxMutedGreen();
     }
     [root addSubview:_fsControl];
 
-    // Options checkboxes (label y = 460..478, boxes y = 434..314)
+    // Options checkboxes (label y = 484..502, boxes y = 458..314)
     NSTextField *optLbl = wfxLabel(@"Options", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    optLbl.frame = NSMakeRect(pad, 460, w, 18);
+    optLbl.frame = NSMakeRect(pad, 484, w, 18);
     [root addSubview:optLbl];
 
-    _patchCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 434, w, 20)
+    _patchCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 458, w, 20)
                                                title:@"Patch Windows 11 requirements (TPM / RAM / Secure Boot)"];
     [root addSubview:_patchCheck];
 
-    _bypassMSACheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 410, w, 20)
+    _bypassMSACheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 434, w, 20)
                                                    title:@"Bypass Microsoft account (offline local account)"];
     [root addSubview:_bypassMSACheck];
 
-    _telemetryCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 386, w, 20)
+    _telemetryCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 410, w, 20)
                                                    title:@"Disable telemetry & tracking prompts"];
     [root addSubview:_telemetryCheck];
 
-    _skipOOBECheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 362, w, 20)
+    _skipOOBECheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 386, w, 20)
                                                   title:@"Skip Wi-Fi, EULA & OOBE setup screens"];
     [root addSubview:_skipOOBECheck];
 
-    _unlockEditionsCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 338, w, 20)
+    _unlockEditionsCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 362, w, 20)
                                                         title:@"Unlock all Windows editions (sources/ei.cfg)"];
     [root addSubview:_unlockEditionsCheck];
 
-    _ejectWhenDoneCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 314, w, 20)
+    _ejectWhenDoneCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 338, w, 20)
                                                        title:@"Eject USB drive when finished"];
     [root addSubview:_ejectWhenDoneCheck];
+
+    _keepAwakeCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 314, w, 20)
+                                                   title:@"Prevent Mac from sleeping while writing"];
+    _keepAwakeCheck.state = NSControlStateValueOn;
+    [root addSubview:_keepAwakeCheck];
 
     // Log console (y = 154..298, height 144)
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, 154, w, 144)];
@@ -571,12 +580,44 @@ typedef NS_ENUM(NSInteger, WFXMode) {
 }
 
 - (void)appendLog:(NSString *)line {
-    NSString *entry = [line stringByAppendingString:@"\n"];
+    static const NSUInteger kMaxLogLines = 600;
+    NSString *prefix = @"";
+    if (_elapsedTimer != nil && _startTime > 0.0) {
+        prefix = [NSString stringWithFormat:@"[%@] ", wfxFormatDuration(CFAbsoluteTimeGetCurrent() - _startTime)];
+    }
+    NSString *entry = [NSString stringWithFormat:@"%@%@\n", prefix, line];
     NSAttributedString *attr = [[NSAttributedString alloc]
         initWithString:entry
             attributes:@{NSForegroundColorAttributeName: wfxGreen(), NSFontAttributeName: wfxMono(11.0)}];
-    [_logView.textStorage appendAttributedString:attr];
-    [_logView scrollRangeToVisible:NSMakeRange(_logView.string.length, 0)];
+    NSTextStorage *ts = _logView.textStorage;
+    [ts appendAttributedString:attr];
+    _logLineCount++;
+    if (_logLineCount > kMaxLogLines) {
+        NSString *full = ts.string;
+        NSRange nl = [full rangeOfString:@"\n"];
+        if (nl.location != NSNotFound) {
+            [ts deleteCharactersInRange:NSMakeRange(0, nl.location + 1)];
+            _logLineCount--;
+        }
+    }
+    [_logView scrollRangeToVisible:NSMakeRange(ts.length, 0)];
+}
+
+- (void)beginSleepAssertionIfNeeded {
+    if (_sleepActivity != nil) return;
+    if (_keepAwakeCheck.state != NSControlStateValueOn) return;
+    _sleepActivity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityIdleSystemSleepDisabled
+                                                                  reason:@"Writing Windows USB installer"];
+    [self appendLog:@"[power] Sleep prevention active (display can still lock)."];
+}
+
+- (void)endSleepAssertionLog:(BOOL)shouldLog {
+    if (_sleepActivity == nil) return;
+    [NSProcessInfo.processInfo endActivity:_sleepActivity];
+    _sleepActivity = nil;
+    if (shouldLog) {
+        [self appendLog:@"[power] Sleep prevention released."];
+    }
 }
 
 - (void)chooseISO:(id)sender {
@@ -659,6 +700,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     _skipOOBECheck.enabled = !disabled;
     _unlockEditionsCheck.enabled = !disabled;
     _ejectWhenDoneCheck.enabled = !disabled;
+    _keepAwakeCheck.enabled = !disabled;
     _inspectBtn.enabled = !disabled;
     _ejectBtn.enabled = (!disabled && _diskIDs.count > 0);
 }
@@ -675,9 +717,13 @@ typedef NS_ENUM(NSInteger, WFXMode) {
         _startTime = CFAbsoluteTimeGetCurrent();
         _timerLabel.stringValue = @"00:00";
         _elapsedTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tickTimer) userInfo:nil repeats:YES];
-    } else if (!busy && _elapsedTimer) {
-        [_elapsedTimer invalidate];
-        _elapsedTimer = nil;
+        [self beginSleepAssertionIfNeeded];
+    } else if (!busy) {
+        [self endSleepAssertionLog:YES];
+        if (_elapsedTimer) {
+            [_elapsedTimer invalidate];
+            _elapsedTimer = nil;
+        }
     }
 }
 
