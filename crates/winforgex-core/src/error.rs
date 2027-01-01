@@ -31,13 +31,12 @@ impl fmt::Display for Error {
                 status,
                 stderr,
             } => {
-                let code = status
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| "signal".to_string());
-                if stderr.trim().is_empty() {
-                    write!(f, "{program} failed (exit {code})")
-                } else {
-                    write!(f, "{program} failed (exit {code}): {}", stderr.trim())
+                let msg = stderr.trim();
+                match (status, msg.is_empty()) {
+                    (Some(s), true) => write!(f, "{program} failed (exit {s})"),
+                    (Some(s), false) => write!(f, "{program} failed (exit {s}): {msg}"),
+                    (None, true) => write!(f, "{program} failed"),
+                    (None, false) => write!(f, "{program} failed: {msg}"),
                 }
             }
             Error::Plist(msg) => write!(f, "Plist parse error: {msg}"),

@@ -907,9 +907,9 @@ fn run() -> Result<()> {
 
 fn main() {
     if let Err(err) = run() {
-        let theme = Theme {
-            color: env::var_os("NO_COLOR").is_none(),
-        };
+        let plain = env::var_os("NO_COLOR").is_some()
+            || env::args().any(|a| a == "--events" || a == "--no-color");
+        let theme = Theme { color: !plain };
         eprintln!("{} {err}", theme.red("Error:"));
         std::process::exit(1);
     }
