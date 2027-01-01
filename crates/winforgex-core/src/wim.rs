@@ -567,19 +567,14 @@ where
             out_offset = out_offset.saturating_add(sz);
         }
 
-        // Part 1 carries the full lookup table for all parts; subsequent parts carry their own entries.
+        // Each part carries only the lookup table entries for blobs stored in that part
+        // (matching DISM /Split-Image and wimlib split; foreign part entries cause
+        // wimgapi ResExtract 0x80070216 errors during Windows Setup).
         let table_offset = out_offset;
         let mut table_bytes_len = 0u64;
-        if part_num == 1 {
-            for entry in &updated_entries {
-                write_all_retry(&mut out_file, &entry.to_bytes())?;
-                table_bytes_len += LOOKUP_ENTRY_SIZE as u64;
-            }
-        } else {
-            for &entry_idx in indices {
-                write_all_retry(&mut out_file, &updated_entries[entry_idx].to_bytes())?;
-                table_bytes_len += LOOKUP_ENTRY_SIZE as u64;
-            }
+        for &entry_idx in indices {
+            write_all_retry(&mut out_file, &updated_entries[entry_idx].to_bytes())?;
+            table_bytes_len += LOOKUP_ENTRY_SIZE as u64;
         }
         out_offset = out_offset.saturating_add(table_bytes_len);
 
@@ -890,13 +885,10 @@ mod tests {
         assert_eq!(xml1.matches("<INSTALLATIONTYPE>Server</INSTALLATIONTYPE>").count(), 2);
 
         let tbl1 = read_lookup_table(&mut p1, &hdr1.blob_table_reshdr).unwrap();
-        assert_eq!(tbl1.len(), 4);
-        assert_eq!(tbl1[0].part_number, 1);
-        assert_eq!(tbl1[1].part_number, 1);
-        assert_eq!(tbl1[2].part_number, 2);
-        assert_eq!(tbl1[3].part_number, 3);
+        assert_eq!(tbl1.len(), 2);
+        assert!(tbl1.iter().all(|e| e.part_number == 1));
 
-        // Verify part 2 payload matches file_b byte-for-byte.
+        // Verify part 2 payload matches file_b byte-for-byte and its table only lists part 2 blobs.
         let mut p2 = File::open(&parts[1]).unwrap();
         let mut hdr2_bytes = [0u8; WIM_HEADER_SIZE as usize];
         p2.read_exact(&mut hdr2_bytes).unwrap();
@@ -906,10 +898,24 @@ mod tests {
         assert_eq!(hdr2.guid, hdr1.guid);
         assert_eq!(hdr2.boot_idx, 0);
 
+        let tbl2 = read_lookup_table(&mut p2, &hdr2.blob_table_reshdr).unwrap();
+        assert_eq!(tbl2.len(), 1);
+        assert_eq!(tbl2[0].part_number, 2);
+
         let mut actual_b = vec![0u8; file_b.len()];
-        p2.seek(SeekFrom::Start(tbl1[2].reshdr.offset_in_wim)).unwrap();
+        p2.seek(SeekFrom::Start(tbl2[0].reshdr.offset_in_wim)).unwrap();
         p2.read_exact(&mut actual_b).unwrap();
         assert_eq!(actual_b, file_b);
+
+        // Verify part 3 table only lists part 3 blobs.
+        let mut p3 = File::open(&parts[2]).unwrap();
+        let mut hdr3_bytes = [0u8; WIM_HEADER_SIZE as usize];
+        p3.read_exact(&mut hdr3_bytes).unwrap();
+        let hdr3 = WimHeader::from_bytes(&hdr3_bytes).unwrap();
+        assert_eq!(hdr3.part_number, 3);
+        let tbl3 = read_lookup_table(&mut p3, &hdr3.blob_table_reshdr).unwrap();
+        assert_eq!(tbl3.len(), 1);
+        assert_eq!(tbl3[0].part_number, 3);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "winforgex"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "winforgex-core",
 ]
 
 [[package]]
 name = "winforgex-core"
-version = "0.1.1"
+version = "0.1.2"

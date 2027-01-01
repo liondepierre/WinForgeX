@@ -349,7 +349,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
 }
 
 - (void)buildWindow {
-    NSRect frame = NSMakeRect(0, 0, 448, 800);
+    NSRect frame = NSMakeRect(0, 0, 448, 808);
     _window = [[NSWindow alloc] initWithContentRect:frame
                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
                                             backing:NSBackingStoreBuffered
@@ -372,26 +372,26 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     CGFloat pad = 20.0;
     CGFloat w = frame.size.width - pad * 2.0;
 
-    // Header row (y = 712..756)
-    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 712, 44, 44)];
+    // Header row (y = 732..776)
+    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 732, 44, 44)];
     iconView.image = NSApp.applicationIconImage;
     iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
     [root addSubview:iconView];
 
     NSTextField *titleLbl = wfxLabel(@"WinForgeX", 20, wfxGreen(), YES, NSTextAlignmentLeft);
-    titleLbl.frame = NSMakeRect(pad + 54, 732, w - 54, 24);
+    titleLbl.frame = NSMakeRect(pad + 54, 752, w - 54, 24);
     [root addSubview:titleLbl];
 
     NSTextField *subLbl = wfxLabel(@"Offline · Pure Rust Core · Zero Telemetry", 11, wfxMutedGreen(), NO, NSTextAlignmentLeft);
-    subLbl.frame = NSMakeRect(pad + 54, 715, w - 54, 16);
+    subLbl.frame = NSMakeRect(pad + 54, 735, w - 54, 16);
     [root addSubview:subLbl];
 
-    // Windows Image (label y = 680..698, input y = 646..674)
+    // Windows Image (label y = 700..718, input y = 666..694)
     NSTextField *isoLbl = wfxLabel(@"Windows Image", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    isoLbl.frame = NSMakeRect(pad, 680, w, 18);
+    isoLbl.frame = NSMakeRect(pad, 700, w, 18);
     [root addSubview:isoLbl];
 
-    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 646, w - 92, 28)];
+    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 666, w - 92, 28)];
     WFXPaddedTextFieldCell *paddedCell = [[WFXPaddedTextFieldCell alloc] initTextCell:@""];
     paddedCell.editable = YES;
     paddedCell.selectable = YES;
@@ -416,17 +416,17 @@ typedef NS_ENUM(NSInteger, WFXMode) {
             attributes:@{NSForegroundColorAttributeName: wfxMutedGreen(), NSFontAttributeName: wfxMono(11.5)}];
     [root addSubview:_isoField];
 
-    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 646, 84, 28) title:@"Choose..." primary:NO];
+    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 666, 84, 28) title:@"Choose..." primary:NO];
     _chooseBtn.target = self;
     _chooseBtn.action = @selector(chooseISO:);
     [root addSubview:_chooseBtn];
 
-    // Target Device (label y = 614..632, popup y = 580..608)
+    // Target Device (label y = 634..652, popup y = 600..628)
     NSTextField *diskLbl = wfxLabel(@"Target Device (External USB Only)", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    diskLbl.frame = NSMakeRect(pad, 614, w, 18);
+    diskLbl.frame = NSMakeRect(pad, 634, w, 18);
     [root addSubview:diskLbl];
 
-    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 580, w - 92, 28)];
+    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 600, w - 92, 28)];
     diskWrap.wantsLayer = YES;
     diskWrap.layer.cornerRadius = 6.0;
     diskWrap.layer.borderWidth = 1.0;
@@ -443,63 +443,73 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     }
     [diskWrap addSubview:_diskPopup];
 
-    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 580, 84, 28) title:@"Refresh" primary:NO];
+    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 600, 84, 28) title:@"Refresh" primary:NO];
     _refreshBtn.target = self;
     _refreshBtn.action = @selector(refreshDisks:);
     [root addSubview:_refreshBtn];
 
-    // File System (label y = 548..566, control y = 516..542)
+    // File System (label y = 568..586, control y = 536..562)
     NSTextField *fsLbl = wfxLabel(@"File System", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    fsLbl.frame = NSMakeRect(pad, 548, w, 18);
+    fsLbl.frame = NSMakeRect(pad, 568, w, 18);
     [root addSubview:fsLbl];
 
     _fsControl = [NSSegmentedControl segmentedControlWithLabels:@[@"FAT32  (Auto-split >4 GB)", @"ExFAT"]
                                                   trackingMode:NSSegmentSwitchTrackingSelectOne
                                                         target:nil
                                                         action:nil];
-    _fsControl.frame = NSMakeRect(pad, 516, w, 26);
+    _fsControl.frame = NSMakeRect(pad, 536, w, 26);
     _fsControl.selectedSegment = 0;
     if (@available(macOS 10.12.2, *)) {
         _fsControl.selectedSegmentBezelColor = wfxMutedGreen();
     }
     [root addSubview:_fsControl];
 
-    // Options checkboxes (label y = 484..502, boxes y = 458..314)
+    // Windows installer options (label y = 504..522, boxes y = 478..382)
     NSTextField *optLbl = wfxLabel(@"Options", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    optLbl.frame = NSMakeRect(pad, 484, w, 18);
+    optLbl.frame = NSMakeRect(pad, 504, w, 18);
     [root addSubview:optLbl];
 
-    _patchCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 458, w, 20)
+    _patchCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 478, w, 20)
                                                title:@"Patch Windows 11 requirements (TPM / RAM / Secure Boot)"];
     [root addSubview:_patchCheck];
 
-    _bypassMSACheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 434, w, 20)
+    _bypassMSACheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 454, w, 20)
                                                    title:@"Bypass Microsoft account (offline local account)"];
     [root addSubview:_bypassMSACheck];
 
-    _telemetryCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 410, w, 20)
+    _telemetryCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 430, w, 20)
                                                    title:@"Disable telemetry & tracking prompts"];
     [root addSubview:_telemetryCheck];
 
-    _skipOOBECheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 386, w, 20)
+    _skipOOBECheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 406, w, 20)
                                                   title:@"Skip Wi-Fi, EULA & OOBE setup screens"];
     [root addSubview:_skipOOBECheck];
 
-    _unlockEditionsCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 362, w, 20)
+    _unlockEditionsCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 382, w, 20)
                                                         title:@"Unlock all Windows editions (sources/ei.cfg)"];
     [root addSubview:_unlockEditionsCheck];
 
-    _ejectWhenDoneCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 338, w, 20)
+    // Mac / app behavior section (separate from Windows options)
+    NSView *divider = [[NSView alloc] initWithFrame:NSMakeRect(pad, 372, w, 1)];
+    divider.wantsLayer = YES;
+    divider.layer.backgroundColor = wfxCG([wfxGreen() colorWithAlphaComponent:0.22]);
+    [root addSubview:divider];
+
+    NSTextField *macLbl = wfxLabel(@"Mac", 12, wfxGreen(), YES, NSTextAlignmentLeft);
+    macLbl.frame = NSMakeRect(pad, 348, w, 18);
+    [root addSubview:macLbl];
+
+    _ejectWhenDoneCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 324, w, 20)
                                                        title:@"Eject USB drive when finished"];
     [root addSubview:_ejectWhenDoneCheck];
 
-    _keepAwakeCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 314, w, 20)
+    _keepAwakeCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 300, w, 20)
                                                    title:@"Prevent Mac from sleeping while writing"];
     _keepAwakeCheck.state = NSControlStateValueOn;
     [root addSubview:_keepAwakeCheck];
 
-    // Log console (y = 154..298, height 144)
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, 154, w, 144)];
+    // Log console (y = 154..284, height 130)
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, 154, w, 130)];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = YES;
@@ -510,7 +520,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     scroll.layer.borderColor = wfxCG(wfxBorder());
     scroll.layer.backgroundColor = wfxCG(wfxSurface());
 
-    _logView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, w, 144)];
+    _logView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, w, 130)];
     _logView.editable = NO;
     _logView.selectable = YES;
     _logView.drawsBackground = YES;
@@ -572,7 +582,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     [root addSubview:_startBtn];
 
     // Footer (y = 10..24)
-    NSTextField *footer = wfxLabel(@"WinForgeX v0.1.1 · MIT License · 100% Offline", 10, wfxMutedGreen(), NO, NSTextAlignmentCenter);
+    NSTextField *footer = wfxLabel(@"WinForgeX v0.1.2 · MIT License · 100% Offline", 10, wfxMutedGreen(), NO, NSTextAlignmentCenter);
     footer.frame = NSMakeRect(pad, 10, w, 14);
     [root addSubview:footer];
 
@@ -683,7 +693,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
 
 - (void)showAbout:(id)sender {
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"WinForgeX v0.1.1";
+    alert.messageText = @"WinForgeX v0.1.2";
     alert.informativeText = @"Offline Windows USB installer creator for macOS.\n\nPure Rust core (std only, zero external crates) with a lightweight native AppKit front-end.\n\nMIT License.";
     [alert runModal];
 }

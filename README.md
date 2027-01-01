@@ -30,7 +30,7 @@
 
 ## Install
 
-Download `WinForgeX-v0.1.1-macos-arm64.zip` from the Releases page, unzip, and move `WinForgeX.app` to `/Applications`.
+Download `WinForgeX-v0.1.2-macos-arm64.zip` from the Releases page, unzip, and move `WinForgeX.app` to `/Applications`.
 
 Because release builds are ad-hoc signed, macOS Gatekeeper may ask you to allow the app on first launch (`xattr -dr com.apple.quarantine /Applications/WinForgeX.app` or **System Settings → Privacy & Security → Open Anyway**).
 
@@ -107,7 +107,7 @@ winforgex --eject-disk disk4 --force-eject
 | `-y`, `--yes` | Skip erase confirmation prompt |
 | `--no-color` | Disable ANSI colors (also respects `NO_COLOR`) |
 
-## Current Scope (v0.1.1)
+## Current Scope (v0.1.2)
 
 - macOS only (`hdiutil` + `diskutil`).
 - Non-solid `install.wim` splitting and XML patching in pure Rust. Solid WIM / `install.esd` > 4 GiB on FAT32 exits with a clear message suggesting `--fs exfat`.
