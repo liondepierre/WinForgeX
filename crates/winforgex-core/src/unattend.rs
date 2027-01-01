@@ -45,14 +45,20 @@ pub fn generate_autounattend_xml(opts: UnattendOptions) -> Option<String> {
             (2, "BypassSecureBootCheck"),
             (3, "BypassRAMCheck"),
             (4, "BypassCPUCheck"),
+            (5, "BypassStorageCheck"),
+            (6, "BypassDiskCheck"),
         ] {
             xml.push_str("        <RunSynchronousCommand wcm:action=\"add\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\r\n");
             xml.push_str(&format!("          <Order>{order}</Order>\r\n"));
             xml.push_str(&format!(
-                "          <Path>reg add \"HKLM\\SYSTEM\\Setup\\LabConfig\" /v {name} /t REG_DWORD /d 1 /f</Path>\r\n"
+                "          <Path>cmd.exe /c reg add HKLM\\SYSTEM\\Setup\\LabConfig /v {name} /t REG_DWORD /d 1 /f</Path>\r\n"
             ));
             xml.push_str("        </RunSynchronousCommand>\r\n");
         }
+        xml.push_str("        <RunSynchronousCommand wcm:action=\"add\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">\r\n");
+        xml.push_str("          <Order>7</Order>\r\n");
+        xml.push_str("          <Path>cmd.exe /c reg add HKLM\\SYSTEM\\Setup\\MoSetup /v AllowUpgradesWithUnsupportedTPMOrCPU /t REG_DWORD /d 1 /f</Path>\r\n");
+        xml.push_str("        </RunSynchronousCommand>\r\n");
         xml.push_str("      </RunSynchronous>\r\n");
         xml.push_str("    </component>\r\n");
         xml.push_str("  </settings>\r\n");
@@ -143,6 +149,10 @@ mod tests {
         };
         let xml = generate_autounattend_xml(opts).unwrap();
         assert!(xml.contains("BypassTPMCheck"));
+        assert!(xml.contains("BypassSecureBootCheck"));
+        assert!(xml.contains("BypassStorageCheck"));
+        assert!(xml.contains("BypassDiskCheck"));
+        assert!(xml.contains("AllowUpgradesWithUnsupportedTPMOrCPU"));
         assert!(xml.contains("BypassNRO"));
         assert!(xml.contains("HideOnlineAccountScreens"));
         assert!(xml.contains("AllowTelemetry"));
