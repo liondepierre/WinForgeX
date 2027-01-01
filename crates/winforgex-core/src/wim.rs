@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::copy::{enable_readahead, random_bytes_16, read_exact_retry, write_all_retry};
@@ -536,7 +536,9 @@ where
     for (p_idx, indices) in plan.part_entry_indices.iter().enumerate() {
         let part_num = (p_idx + 1) as u16;
         let out_path = swm_part_path(dest_dir, stem, p_idx + 1);
-        let mut out_file = File::create(&out_path)?;
+        let raw_out = File::create(&out_path)?;
+        let mut out_file = BufWriter::with_capacity(4 * 1024 * 1024, raw_out);
+        let mut src_cursor = src_file.stream_position().unwrap_or(u64::MAX);
 
         // Write placeholder header; finalized at the end of the part.
         let placeholder = [0u8; WIM_HEADER_SIZE as usize];
@@ -551,6 +553,7 @@ where
             }
             copy_region(
                 &mut src_file,
+                &mut src_cursor,
                 orig_entry.reshdr.offset_in_wim,
                 sz,
                 &mut out_file,
@@ -623,9 +626,11 @@ where
             integrity_table_reshdr: ResHdr::default(),
         };
 
-        out_file.seek(SeekFrom::Start(0))?;
-        write_all_retry(&mut out_file, &out_header.to_bytes())?;
         out_file.flush()?;
+        let mut raw_out = out_file.into_inner().map_err(|e| Error::Io(e.into_error()))?;
+        raw_out.seek(SeekFrom::Start(0))?;
+        write_all_retry(&mut raw_out, &out_header.to_bytes())?;
+        raw_out.flush()?;
         written_paths.push(out_path);
     }
 
@@ -665,13 +670,15 @@ where
 
     let mut src_file = File::open(source_path)?;
     enable_readahead(&src_file);
-    let mut out_file = File::create(dest_path)?;
+    let mut src_cursor = 0u64;
+    let mut out_file = BufWriter::with_capacity(4 * 1024 * 1024, File::create(dest_path)?);
 
     let mut copied = 0u64;
     let total = copy_end.saturating_add(xml_bytes.len() as u64);
 
     copy_region(
         &mut src_file,
+        &mut src_cursor,
         0,
         copy_end,
         &mut out_file,
@@ -696,18 +703,21 @@ where
     };
     out_header.integrity_table_reshdr = ResHdr::default();
 
-    out_file.seek(SeekFrom::Start(0))?;
-    write_all_retry(&mut out_file, &out_header.to_bytes())?;
     out_file.flush()?;
+    let mut raw_out = out_file.into_inner().map_err(|e| Error::Io(e.into_error()))?;
+    raw_out.seek(SeekFrom::Start(0))?;
+    write_all_retry(&mut raw_out, &out_header.to_bytes())?;
+    raw_out.flush()?;
     on_progress(total, total);
     Ok((copied, patched_count))
 }
 
 fn copy_region<F>(
     src: &mut File,
+    src_cursor: &mut u64,
     offset: u64,
     len: u64,
-    dst: &mut File,
+    dst: &mut impl Write,
     buffer: &mut [u8],
     cancel: &CancelToken,
     on_delta: &mut F,
@@ -715,7 +725,10 @@ fn copy_region<F>(
 where
     F: FnMut(u64),
 {
-    src.seek(SeekFrom::Start(offset))?;
+    if *src_cursor != offset {
+        src.seek(SeekFrom::Start(offset))?;
+        *src_cursor = offset;
+    }
     let mut remaining = len;
     while remaining > 0 {
         if cancel.is_cancelled() {
@@ -730,6 +743,7 @@ where
         }
         write_all_retry(dst, &buffer[..n])?;
         remaining -= n as u64;
+        *src_cursor += n as u64;
         on_delta(n as u64);
     }
     Ok(())
