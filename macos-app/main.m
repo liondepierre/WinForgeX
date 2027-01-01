@@ -59,6 +59,30 @@ static NSFont *wfxMonoDigits(CGFloat size) {
     return wfxMono(size);
 }
 
+@interface WFXPaddedTextFieldCell : NSTextFieldCell
+@end
+
+@implementation WFXPaddedTextFieldCell
+- (NSRect)adjustedRect:(NSRect)rect {
+    return NSInsetRect(rect, 8.0, 4.0);
+}
+- (NSRect)drawingRectForBounds:(NSRect)rect {
+    return [super drawingRectForBounds:[self adjustedRect:rect]];
+}
+- (NSRect)titleRectForBounds:(NSRect)rect {
+    return [super titleRectForBounds:[self adjustedRect:rect]];
+}
+- (NSRect)editRectForBounds:(NSRect)rect {
+    return [self adjustedRect:rect];
+}
+- (void)editWithFrame:(NSRect)rect inView:(NSView *)controlView editor:(NSText *)textObj delegate:(id)delegate event:(NSEvent *)event {
+    [super editWithFrame:[self adjustedRect:rect] inView:controlView editor:textObj delegate:delegate event:event];
+}
+- (void)selectWithFrame:(NSRect)rect inView:(NSView *)controlView editor:(NSText *)textObj delegate:(id)delegate start:(NSInteger)selStart length:(NSInteger)selLength {
+    [super selectWithFrame:[self adjustedRect:rect] inView:controlView editor:textObj delegate:delegate start:selStart length:selLength];
+}
+@end
+
 @interface WFXProgressBar : NSView
 @property (nonatomic) double fraction;
 @end
@@ -249,7 +273,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
 }
 
 - (void)buildWindow {
-    NSRect frame = NSMakeRect(0, 0, 440, 590);
+    NSRect frame = NSMakeRect(0, 0, 440, 656);
     _window = [[NSWindow alloc] initWithContentRect:frame
                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
                                             backing:NSBackingStoreBuffered
@@ -269,40 +293,43 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     root.layer.backgroundColor = wfxCG(wfxBlack());
     _window.contentView = root;
 
-    CGFloat pad = 18.0;
+    CGFloat pad = 20.0;
     CGFloat w = frame.size.width - pad * 2.0;
-    CGFloat y = frame.size.height - 44.0;
 
-    // Header row with icon + title
-    y -= 44.0;
-    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, y, 42, 42)];
+    // Header row (y = 568..612)
+    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 568, 44, 44)];
     iconView.image = NSApp.applicationIconImage;
     iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
     [root addSubview:iconView];
 
-    NSTextField *titleLbl = wfxLabel(@"WinForgeX", 19, wfxGreen(), YES, NSTextAlignmentLeft);
-    titleLbl.frame = NSMakeRect(pad + 52, y + 18, 220, 24);
+    NSTextField *titleLbl = wfxLabel(@"WinForgeX", 20, wfxGreen(), YES, NSTextAlignmentLeft);
+    titleLbl.frame = NSMakeRect(pad + 54, 588, w - 54, 24);
     [root addSubview:titleLbl];
 
     NSTextField *subLbl = wfxLabel(@"Offline · Pure Rust Core · Zero Telemetry", 11, wfxMutedGreen(), NO, NSTextAlignmentLeft);
-    subLbl.frame = NSMakeRect(pad + 52, y + 2, 280, 16);
+    subLbl.frame = NSMakeRect(pad + 54, 571, w - 54, 16);
     [root addSubview:subLbl];
 
-    // Windows Image section
-    y -= 28.0;
+    // Windows Image (label y = 536..554, input y = 502..530)
     NSTextField *isoLbl = wfxLabel(@"Windows Image", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    isoLbl.frame = NSMakeRect(pad, y, w, 18);
+    isoLbl.frame = NSMakeRect(pad, 536, w, 18);
     [root addSubview:isoLbl];
 
-    y -= 30.0;
-    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, y, w - 92, 26)];
+    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 502, w - 92, 28)];
+    WFXPaddedTextFieldCell *paddedCell = [[WFXPaddedTextFieldCell alloc] initTextCell:@""];
+    paddedCell.editable = YES;
+    paddedCell.selectable = YES;
+    paddedCell.scrollable = YES;
+    paddedCell.wraps = NO;
+    paddedCell.usesSingleLineMode = YES;
+    paddedCell.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    paddedCell.drawsBackground = YES;
+    paddedCell.backgroundColor = wfxSurface();
+    paddedCell.textColor = wfxGreen();
+    paddedCell.font = wfxMono(11.5);
+    _isoField.cell = paddedCell;
     _isoField.bezeled = NO;
-    _isoField.drawsBackground = YES;
-    _isoField.backgroundColor = wfxSurface();
-    _isoField.textColor = wfxGreen();
-    _isoField.font = wfxMono(11.5);
     _isoField.focusRingType = NSFocusRingTypeNone;
-    _isoField.lineBreakMode = NSLineBreakByTruncatingMiddle;
     _isoField.wantsLayer = YES;
     _isoField.layer.cornerRadius = 6.0;
     _isoField.layer.borderWidth = 1.0;
@@ -313,56 +340,57 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
             attributes:@{NSForegroundColorAttributeName: wfxMutedGreen(), NSFontAttributeName: wfxMono(11.5)}];
     [root addSubview:_isoField];
 
-    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, y, 84, 26) title:@"Choose..." primary:NO];
+    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 502, 84, 28) title:@"Choose..." primary:NO];
     _chooseBtn.target = self;
     _chooseBtn.action = @selector(chooseISO:);
     [root addSubview:_chooseBtn];
 
-    // Target Device section
-    y -= 28.0;
+    // Target Device (label y = 470..488, popup y = 436..464)
     NSTextField *diskLbl = wfxLabel(@"Target Device (External USB Only)", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    diskLbl.frame = NSMakeRect(pad, y, w, 18);
+    diskLbl.frame = NSMakeRect(pad, 470, w, 18);
     [root addSubview:diskLbl];
 
-    y -= 30.0;
+    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 436, w - 92, 28)];
+    diskWrap.wantsLayer = YES;
+    diskWrap.layer.cornerRadius = 6.0;
+    diskWrap.layer.borderWidth = 1.0;
+    diskWrap.layer.borderColor = wfxCG(wfxBorder());
+    diskWrap.layer.backgroundColor = wfxCG(wfxSurface());
+    [root addSubview:diskWrap];
+
     _diskIDs = [NSMutableArray array];
-    _diskPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(pad, y, w - 92, 26) pullsDown:NO];
-    _diskPopup.wantsLayer = YES;
-    _diskPopup.layer.cornerRadius = 6.0;
-    _diskPopup.layer.borderWidth = 1.0;
-    _diskPopup.layer.borderColor = wfxCG(wfxBorder());
-    _diskPopup.layer.backgroundColor = wfxCG(wfxSurface());
+    _diskPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(4, 2, w - 100, 24) pullsDown:NO];
+    _diskPopup.bordered = NO;
+    _diskPopup.font = [NSFont systemFontOfSize:12];
     if (@available(macOS 10.14, *)) {
         _diskPopup.contentTintColor = wfxGreen();
     }
-    [root addSubview:_diskPopup];
+    [diskWrap addSubview:_diskPopup];
 
-    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, y, 84, 26) title:@"Refresh" primary:NO];
+    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 436, 84, 28) title:@"Refresh" primary:NO];
     _refreshBtn.target = self;
     _refreshBtn.action = @selector(refreshDisks:);
     [root addSubview:_refreshBtn];
 
-    // Filesystem + patch options
-    y -= 28.0;
+    // File System (label y = 404..422, control y = 372..398)
     NSTextField *fsLbl = wfxLabel(@"File System", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    fsLbl.frame = NSMakeRect(pad, y, w, 18);
+    fsLbl.frame = NSMakeRect(pad, 404, w, 18);
     [root addSubview:fsLbl];
 
-    y -= 28.0;
     _fsControl = [NSSegmentedControl segmentedControlWithLabels:@[@"FAT32  (Auto-split >4 GB)", @"ExFAT"]
                                                   trackingMode:NSSegmentSwitchTrackingSelectOne
                                                         target:nil
                                                         action:nil];
-    _fsControl.frame = NSMakeRect(pad, y, w, 24);
+    _fsControl.frame = NSMakeRect(pad, 372, w, 26);
     _fsControl.selectedSegment = 0;
     if (@available(macOS 10.12.2, *)) {
         _fsControl.selectedSegmentBezelColor = wfxMutedGreen();
     }
     [root addSubview:_fsControl];
 
-    y -= 28.0;
+    // Win11 patch checkbox (y = 342..362)
     _patchCheck = [NSButton checkboxWithTitle:@"Patch Windows 11 requirements (TPM / RAM / Secure Boot)" target:nil action:nil];
-    _patchCheck.frame = NSMakeRect(pad, y, w, 20);
+    _patchCheck.frame = NSMakeRect(pad, 342, w, 20);
     if (@available(macOS 10.14, *)) {
         _patchCheck.contentTintColor = wfxGreen();
     }
@@ -371,9 +399,8 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
             attributes:@{NSForegroundColorAttributeName: wfxGreen(), NSFontAttributeName: [NSFont systemFontOfSize:12]}];
     [root addSubview:_patchCheck];
 
-    // Log console
-    y -= 188.0;
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, y, w, 176)];
+    // Log console (y = 166..328, height 162)
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, 166, w, 162)];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = YES;
@@ -384,7 +411,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     scroll.layer.borderColor = wfxCG(wfxBorder());
     scroll.layer.backgroundColor = wfxCG(wfxSurface());
 
-    _logView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, w, 176)];
+    _logView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, w, 162)];
     _logView.editable = NO;
     _logView.selectable = YES;
     _logView.drawsBackground = YES;
@@ -396,54 +423,50 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     scroll.documentView = _logView;
     [root addSubview:scroll];
 
-    // Progress bars
-    y -= 26.0;
+    // Current file progress (labels y = 138..154, bar y = 122..134)
     _fileLabel = wfxLabel(@"Ready", 11, wfxDimGreen(), NO, NSTextAlignmentLeft);
-    _fileLabel.frame = NSMakeRect(pad, y, w - 185, 16);
+    _fileLabel.frame = NSMakeRect(pad, 138, w - 185, 16);
     [root addSubview:_fileLabel];
 
     _fileStatsLabel = wfxLabel(@"", 11, wfxGreen(), NO, NSTextAlignmentRight);
     _fileStatsLabel.font = wfxMonoDigits(11);
-    _fileStatsLabel.frame = NSMakeRect(pad + w - 185, y, 185, 16);
+    _fileStatsLabel.frame = NSMakeRect(pad + w - 185, 138, 185, 16);
     [root addSubview:_fileStatsLabel];
 
-    y -= 18.0;
-    _fileBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, y, w, 13)];
+    _fileBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, 122, w, 12)];
     [root addSubview:_fileBar];
 
-    y -= 24.0;
+    // Overall progress (labels y = 98..114, bar y = 82..94)
     _overallMetaLabel = wfxLabel(@"Overall", 11, wfxDimGreen(), NO, NSTextAlignmentLeft);
     _overallMetaLabel.font = wfxMonoDigits(11);
-    _overallMetaLabel.frame = NSMakeRect(pad, y, w - 132, 16);
+    _overallMetaLabel.frame = NSMakeRect(pad, 98, w - 132, 16);
     [root addSubview:_overallMetaLabel];
 
     _timerLabel = wfxLabel(@"00:00", 11, wfxDimGreen(), NO, NSTextAlignmentRight);
     _timerLabel.font = wfxMonoDigits(11);
-    _timerLabel.frame = NSMakeRect(pad + w - 132, y, 70, 16);
+    _timerLabel.frame = NSMakeRect(pad + w - 132, 98, 70, 16);
     [root addSubview:_timerLabel];
 
     _overallPctLabel = wfxLabel(@"0.0%", 11, wfxGreen(), NO, NSTextAlignmentRight);
     _overallPctLabel.font = wfxMonoDigits(11);
-    _overallPctLabel.frame = NSMakeRect(pad + w - 58, y, 58, 16);
+    _overallPctLabel.frame = NSMakeRect(pad + w - 58, 98, 58, 16);
     [root addSubview:_overallPctLabel];
 
-    y -= 18.0;
-    _overallBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, y, w, 13)];
+    _overallBar = [[WFXProgressBar alloc] initWithFrame:NSMakeRect(pad, 82, w, 12)];
     [root addSubview:_overallBar];
 
-    // Action buttons
-    y -= 44.0;
-    _inspectBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad, y, 110, 32) title:@"Inspect ISO" primary:NO];
+    // Action buttons (y = 34..66)
+    _inspectBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad, 34, 118, 32) title:@"Inspect ISO" primary:NO];
     _inspectBtn.target = self;
     _inspectBtn.action = @selector(inspectAction:);
     [root addSubview:_inspectBtn];
 
-    _startBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 160, y, 160, 32) title:@"Start" primary:YES];
+    _startBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 168, 34, 168, 32) title:@"Start" primary:YES];
     _startBtn.target = self;
     _startBtn.action = @selector(startOrStopAction:);
     [root addSubview:_startBtn];
 
-    // Footer
+    // Footer (y = 10..24)
     NSTextField *footer = wfxLabel(@"WinForgeX v0.1.0 · MIT License · 100% Offline", 10, wfxMutedGreen(), NO, NSTextAlignmentCenter);
     footer.frame = NSMakeRect(pad, 10, w, 14);
     [root addSubview:footer];
