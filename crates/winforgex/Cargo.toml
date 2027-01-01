@@ -1,0 +1,13 @@
+[package]
+name = "winforgex"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Offline CLI Windows USB installer creator for macOS"
+
+[[bin]]
+name = "winforgex"
+path = "src/main.rs"
+
+[dependencies]
+winforgex-core = { path = "../winforgex-core" }
