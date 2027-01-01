@@ -23,13 +23,14 @@
   - Skip Wi-Fi, EULA, OEM registration, and OOBE screens.
   - Unlock all editions via `sources/ei.cfg`.
 - **Coalesced I/O:** reused 4 MiB copy buffer, `BufWriter`-backed `.swm` splitting, macOS `fcntl(F_RDAHEAD)`, short-write and `EINTR` handling, and no multi-GB USB read-back.
-- **Live progress:** current file and byte-weighted overall progress bars, percentage, MB/s, ETA, and elapsed timer (`NO_COLOR`-aware in CLI).
+- **Live progress & logs:** current file and byte-weighted overall progress bars, percentage, MB/s, ETA, elapsed timer, and timestamped verbose logs for large files, WIM patches/splits, and eject steps (`NO_COLOR`-aware in CLI).
+- **Sleep prevention (GUI):** optional `Prevent Mac from sleeping while writing` checkbox (enabled by default), using native `NSActivityIdleSystemSleepDisabled` only during active writes so the display can still lock while preventing idle sleep mid-flash.
 - **Safe target selection & eject:** lists external writable whole disks only by default, verifies disk identity before erase, writes `.metadata_never_index` so Spotlight does not slow writes or lock the USB, and supports timed verbose eject with a Force Eject fallback if Finder or Spotlight holds the volume.
 - **100% offline & private:** zero external Rust crates, zero network code, zero telemetry, zero idle background timers.
 
 ## Install
 
-Download `WinForgeX-v0.1.0-macos-arm64.zip` from the Releases page, unzip, and move `WinForgeX.app` to `/Applications`.
+Download `WinForgeX-v0.1.1-macos-arm64.zip` from the Releases page, unzip, and move `WinForgeX.app` to `/Applications`.
 
 Because release builds are ad-hoc signed, macOS Gatekeeper may ask you to allow the app on first launch (`xattr -dr com.apple.quarantine /Applications/WinForgeX.app` or **System Settings → Privacy & Security → Open Anyway**).
 
@@ -106,7 +107,7 @@ winforgex --eject-disk disk4 --force-eject
 | `-y`, `--yes` | Skip erase confirmation prompt |
 | `--no-color` | Disable ANSI colors (also respects `NO_COLOR`) |
 
-## Current Scope (v0.1.0)
+## Current Scope (v0.1.1)
 
 - macOS only (`hdiutil` + `diskutil`).
 - Non-solid `install.wim` splitting and XML patching in pure Rust. Solid WIM / `install.esd` > 4 GiB on FAT32 exits with a clear message suggesting `--fs exfat`.

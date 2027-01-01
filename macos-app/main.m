@@ -572,7 +572,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
     [root addSubview:_startBtn];
 
     // Footer (y = 10..24)
-    NSTextField *footer = wfxLabel(@"WinForgeX v0.1.0 · MIT License · 100% Offline", 10, wfxMutedGreen(), NO, NSTextAlignmentCenter);
+    NSTextField *footer = wfxLabel(@"WinForgeX v0.1.1 · MIT License · 100% Offline", 10, wfxMutedGreen(), NO, NSTextAlignmentCenter);
     footer.frame = NSMakeRect(pad, 10, w, 14);
     [root addSubview:footer];
 
@@ -683,7 +683,7 @@ typedef NS_ENUM(NSInteger, WFXMode) {
 
 - (void)showAbout:(id)sender {
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"WinForgeX v0.1.0";
+    alert.messageText = @"WinForgeX v0.1.1";
     alert.informativeText = @"Offline Windows USB installer creator for macOS.\n\nPure Rust core (std only, zero external crates) with a lightweight native AppKit front-end.\n\nMIT License.";
     [alert runModal];
 }
