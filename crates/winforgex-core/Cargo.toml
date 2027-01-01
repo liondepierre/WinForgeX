@@ -3,4 +3,7 @@ name = "winforgex-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Core library for creating bootable Windows USB installers on macOS"
+keywords = ["windows", "usb", "macos", "wim", "fat32"]
+categories = ["os", "filesystem"]

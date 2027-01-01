@@ -3,7 +3,10 @@ name = "winforgex"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Offline CLI Windows USB installer creator for macOS"
+keywords = ["windows", "usb", "macos", "wim", "offline"]
+categories = ["command-line-utilities", "os"]
 
 [[bin]]
 name = "winforgex"
