@@ -203,7 +203,7 @@ static NSFont *wfxMonoDigits(CGFloat size) {
 }
 - (void)updateStyle {
     BOOL en = self.isEnabled;
-    BOOL hi = self.isHighlighted;
+    BOOL hi = en && self.isHighlighted;
     NSColor *bg = wfxSurface();
     if (hi) {
         bg = wfxMutedGreen();
@@ -247,6 +247,12 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     tf.lineBreakMode = NSLineBreakByTruncatingTail;
     return tf;
 }
+
+typedef NS_ENUM(NSInteger, WFXMode) {
+    WFXModeDryRun = 0,
+    WFXModeWrite = 1,
+    WFXModeEject = 2,
+};
 
 @interface AppController : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @end
@@ -625,6 +631,10 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
             if (self->_diskIDs.count == 0) {
                 [self->_diskPopup addItemWithTitle:@"No external USB drives found"];
             }
+            if (sender != nil) {
+                [self appendLog:[NSString stringWithFormat:@"[disks] Found %lu external USB drive(s).",
+                                 (unsigned long)self->_diskIDs.count]];
+            }
             self->_ejectBtn.enabled = (!self->_running && self->_diskIDs.count > 0);
         });
     });
@@ -653,18 +663,19 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     _ejectBtn.enabled = (!disabled && _diskIDs.count > 0);
 }
 
-- (void)setBusy:(BOOL)busy {
+- (void)setBusy:(BOOL)busy startTimer:(BOOL)startTimer {
     _running = busy;
     [self setControlsDisabled:busy];
+    _startBtn.enabled = YES;
     _startBtn.title = busy ? @"Stop" : @"Start";
     _startBtn.primaryStyle = !busy;
     [_startBtn updateStyle];
 
-    if (busy) {
+    if (busy && startTimer) {
         _startTime = CFAbsoluteTimeGetCurrent();
         _timerLabel.stringValue = @"00:00";
         _elapsedTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tickTimer) userInfo:nil repeats:YES];
-    } else if (_elapsedTimer) {
+    } else if (!busy && _elapsedTimer) {
         [_elapsedTimer invalidate];
         _elapsedTimer = nil;
     }
@@ -692,7 +703,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:@"--iso", iso, @"--fs", (_fsControl.selectedSegment == 0 ? @"fat32" : @"exfat"), @"--dry-run", @"--events", nil];
     [self appendOptionFlagsTo:args];
     [self appendLog:@"[inspect] Scanning source..."];
-    [self runEngineWithArgs:args isDryRun:YES];
+    [self runEngineWithArgs:args mode:WFXModeDryRun ejectDiskID:nil ejectDiskTitle:nil forceEject:NO];
 }
 
 - (void)ejectAction:(id)sender {
@@ -702,55 +713,19 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
         [self appendLog:@"[error] Select a target USB drive first."];
         return;
     }
-    NSString *engine = [self enginePath];
-    if (!engine) {
-        [self appendLog:@"[error] Missing bundled winforgex-engine binary."];
-        return;
-    }
     NSString *diskID = _diskIDs[(NSUInteger)idx];
     NSString *diskTitle = _diskPopup.titleOfSelectedItem ?: diskID;
-    _running = YES;
-    [self setControlsDisabled:YES];
-    _startBtn.enabled = NO;
-    _fileLabel.stringValue = [NSString stringWithFormat:@"Ejecting %@...", diskID];
-    [self appendLog:[NSString stringWithFormat:@"[eject] Flushing and ejecting %@...", diskTitle]];
+    [self startEjectDiskID:diskID title:diskTitle force:NO];
+}
 
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSTask *task = [[NSTask alloc] init];
-        task.executableURL = [NSURL fileURLWithPath:engine];
-        task.arguments = @[@"--eject-disk", diskID, @"--events"];
-        NSPipe *outPipe = [NSPipe pipe];
-        NSPipe *errPipe = [NSPipe pipe];
-        task.standardOutput = outPipe;
-        task.standardError = errPipe;
-
-        NSData *errData = nil;
-        int status = -1;
-        @try {
-            [task launch];
-            errData = [errPipe.fileHandleForReading readDataToEndOfFile];
-            [task waitUntilExit];
-            status = task.terminationStatus;
-        } @catch (NSException *ex) {
-            errData = [ex.reason dataUsingEncoding:NSUTF8StringEncoding];
-        }
-
-        NSString *errText = errData ? [[NSString alloc] initWithData:errData encoding:NSUTF8StringEncoding] : @"";
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self->_running = NO;
-            self->_startBtn.enabled = YES;
-            [self setControlsDisabled:NO];
-            if (status == 0) {
-                self->_fileLabel.stringValue = @"Ejected — safe to unplug";
-                [self appendLog:[NSString stringWithFormat:@"[ok] Ejected %@. Safe to unplug.", diskID]];
-                [self refreshDisks:nil];
-            } else {
-                NSString *trimmed = [errText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-                self->_fileLabel.stringValue = @"Eject failed";
-                [self appendLog:[NSString stringWithFormat:@"[fail] %@", trimmed.length > 0 ? trimmed : @"Could not eject drive."]];
-            }
-        });
-    });
+- (void)startEjectDiskID:(NSString *)diskID title:(NSString *)diskTitle force:(BOOL)force {
+    _didEject = NO;
+    _fileLabel.stringValue = [NSString stringWithFormat:@"%@ %@...", (force ? @"Force ejecting" : @"Ejecting"), diskID];
+    [self appendLog:[NSString stringWithFormat:@"[eject] %@ %@...",
+                     (force ? @"Force ejecting" : @"Starting safe eject for"), diskTitle]];
+    NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:@"--eject-disk", diskID, @"--events", nil];
+    if (force) [args addObject:@"--force-eject"];
+    [self runEngineWithArgs:args mode:WFXModeEject ejectDiskID:diskID ejectDiskTitle:diskTitle forceEject:force];
 }
 
 - (void)startOrStopAction:(id)sender {
@@ -790,7 +765,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     _fileStatsLabel.stringValue = @"";
     _overallPctLabel.stringValue = @"0.0%";
     _overallMetaLabel.stringValue = @"Overall";
-    [self runEngineWithArgs:args isDryRun:NO];
+    [self runEngineWithArgs:args mode:WFXModeWrite ejectDiskID:diskID ejectDiskTitle:diskTitle forceEject:NO];
 }
 
 - (void)stopActiveTask {
@@ -799,13 +774,17 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     }
 }
 
-- (void)runEngineWithArgs:(NSArray<NSString *> *)args isDryRun:(BOOL)isDryRun {
+- (void)runEngineWithArgs:(NSArray<NSString *> *)args
+                     mode:(WFXMode)mode
+              ejectDiskID:(NSString *)ejectDiskID
+           ejectDiskTitle:(NSString *)ejectDiskTitle
+               forceEject:(BOOL)forceEject {
     NSString *engine = [self enginePath];
     if (!engine) {
         [self appendLog:@"[error] Missing bundled winforgex-engine binary."];
         return;
     }
-    [self setBusy:YES];
+    [self setBusy:YES startTimer:(mode == WFXModeWrite)];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSTask *task = [[NSTask alloc] init];
         task.executableURL = [NSURL fileURLWithPath:engine];
@@ -827,7 +806,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
         } @catch (NSException *ex) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self appendLog:[NSString stringWithFormat:@"[error] Failed to launch engine: %@", ex.reason]];
-                [self setBusy:NO];
+                [self setBusy:NO startTimer:NO];
             });
             return;
         }
@@ -858,7 +837,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
 
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_activeTask = nil;
-            [self setBusy:NO];
+            [self setBusy:NO startTimer:NO];
             if (status != 0) {
                 NSString *trimmed = [errText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
                 if (trimmed.length > 0) {
@@ -866,9 +845,24 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
                 } else {
                     [self appendLog:[NSString stringWithFormat:@"[fail] Exited with code %d", status]];
                 }
-                self->_fileLabel.stringValue = @"Failed";
-            } else if (isDryRun) {
+                self->_fileLabel.stringValue = (mode == WFXModeEject) ? @"Eject failed" : @"Failed";
+                if (mode == WFXModeEject && !forceEject && ejectDiskID.length > 0 &&
+                    [trimmed rangeOfString:@"cancelled" options:NSCaseInsensitiveSearch].location == NSNotFound) {
+                    NSAlert *alert = [[NSAlert alloc] init];
+                    alert.alertStyle = NSAlertStyleWarning;
+                    alert.messageText = [NSString stringWithFormat:@"Could not eject %@", ejectDiskID];
+                    alert.informativeText = [NSString stringWithFormat:@"%@\n\nForce eject unmounts the volume immediately even if Finder or Spotlight is holding it open.",
+                                             trimmed.length > 0 ? trimmed : @"The drive is busy."];
+                    [alert addButtonWithTitle:@"Cancel"];
+                    [alert addButtonWithTitle:@"Force Eject"];
+                    if ([alert runModal] == NSAlertSecondButtonReturn) {
+                        [self startEjectDiskID:ejectDiskID title:(ejectDiskTitle ?: ejectDiskID) force:YES];
+                    }
+                }
+            } else if (mode == WFXModeDryRun) {
                 self->_fileLabel.stringValue = @"Inspection complete";
+            } else if (mode == WFXModeEject) {
+                self->_fileLabel.stringValue = @"Ejected — safe to unplug";
             } else {
                 if (!self->_didEject) {
                     self->_fileLabel.stringValue = @"Complete";

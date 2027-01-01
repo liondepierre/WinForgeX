@@ -1,7 +1,11 @@
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::plist::{parse_plist, PlistValue};
+use crate::progress::CancelToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filesystem {
@@ -225,26 +229,233 @@ pub fn erase_disk_mbr(disk: &DiskInfo, filesystem: Filesystem, volume_name: &str
     Ok(format!("/Volumes/{volume_name}"))
 }
 
+const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
+const UNMOUNT_TIMEOUT: Duration = Duration::from_secs(8);
+const FORCE_UNMOUNT_TIMEOUT: Duration = Duration::from_secs(15);
+const EJECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn run_command_with_timeout(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+    cancel: Option<&CancelToken>,
+) -> Result<(Option<i32>, String, String, bool, bool, Duration)> {
+    let started = Instant::now();
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+
+    let out_thread = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = stdout_pipe.take() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let err_thread = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = stderr_pipe.take() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+
+    let mut timed_out = false;
+    let mut cancelled = false;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st.code();
+        }
+        if cancel.is_some_and(CancelToken::is_cancelled) {
+            cancelled = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        if started.elapsed() >= timeout {
+            timed_out = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+
+    let stdout = out_thread.join().unwrap_or_default();
+    let stderr = err_thread.join().unwrap_or_default();
+    Ok((status, stdout, stderr, timed_out, cancelled, started.elapsed()))
+}
+
+fn log_lines(prefix: &str, text: &str, log: &mut dyn FnMut(&str)) {
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            log(&format!("{prefix}: {trimmed}"));
+        }
+    }
+}
+
+fn combined_detail(stdout: &str, stderr: &str) -> String {
+    let e = stderr.trim();
+    let o = stdout.trim();
+    match (o.is_empty(), e.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => o.to_string(),
+        (true, false) => e.to_string(),
+        (false, false) => format!("{e} | {o}"),
+    }
+}
+
 pub fn eject_disk(bsd_name: &str) -> Result<()> {
+    eject_disk_verbose(bsd_name, false, None, &mut |_| {})
+}
+
+pub fn eject_disk_verbose(
+    bsd_name: &str,
+    force: bool,
+    cancel: Option<&CancelToken>,
+    log: &mut dyn FnMut(&str),
+) -> Result<()> {
     let normalized = normalize_bsd_name(bsd_name)?;
-    let _ = Command::new("/bin/sync").status();
-    let output = Command::new("/usr/sbin/diskutil")
-        .args(["eject", &normalized])
-        .output()?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let detail = if !stderr.is_empty() {
-            stderr
+
+    log(&format!("Syncing OS filesystem buffers before ejecting {normalized}..."));
+    match run_command_with_timeout("/bin/sync", &[], SYNC_TIMEOUT, cancel) {
+        Ok((_, _, stderr, timed_out, cancelled, elapsed)) => {
+            if cancelled {
+                return Err(Error::Cancelled);
+            }
+            if timed_out {
+                log(&format!(
+                    "sync timed out after {:.1}s (continuing to unmount)",
+                    elapsed.as_secs_f64()
+                ));
+            } else {
+                log(&format!("sync finished in {} ms", elapsed.as_millis()));
+                log_lines("sync", &stderr, log);
+            }
+        }
+        Err(err) => {
+            log(&format!("sync warning: {err}"));
+        }
+    }
+
+    if force {
+        log(&format!("Running: diskutil unmountDisk force {normalized}"));
+        let (code, stdout, stderr, timed_out, cancelled, elapsed) = run_command_with_timeout(
+            "/usr/sbin/diskutil",
+            &["unmountDisk", "force", &normalized],
+            FORCE_UNMOUNT_TIMEOUT,
+            cancel,
+        )?;
+        if cancelled {
+            return Err(Error::Cancelled);
+        }
+        log_lines("diskutil", &stdout, log);
+        log_lines("diskutil", &stderr, log);
+        if timed_out {
+            log(&format!(
+                "diskutil unmountDisk force timed out after {:.1}s",
+                elapsed.as_secs_f64()
+            ));
         } else {
-            stdout
-        };
+            log(&format!(
+                "diskutil unmountDisk force exited {:?} in {} ms",
+                code,
+                elapsed.as_millis()
+            ));
+        }
+    } else {
+        log(&format!("Running: diskutil unmountDisk {normalized}"));
+        let (code, stdout, stderr, timed_out, cancelled, elapsed) = run_command_with_timeout(
+            "/usr/sbin/diskutil",
+            &["unmountDisk", &normalized],
+            UNMOUNT_TIMEOUT,
+            cancel,
+        )?;
+        if cancelled {
+            return Err(Error::Cancelled);
+        }
+        log_lines("diskutil", &stdout, log);
+        log_lines("diskutil", &stderr, log);
+        if timed_out {
+            log(&format!(
+                "diskutil unmountDisk timed out after {:.1}s (a Finder dialog or process may be holding the volume)",
+                elapsed.as_secs_f64()
+            ));
+            return Err(Error::CommandFailed {
+                program: format!("diskutil unmountDisk {normalized}"),
+                status: None,
+                stderr: format!(
+                    "timed out after {}s — close Finder windows/apps using the USB or use Force Eject",
+                    UNMOUNT_TIMEOUT.as_secs()
+                ),
+            });
+        }
+        log(&format!(
+            "diskutil unmountDisk exited {:?} in {} ms",
+            code,
+            elapsed.as_millis()
+        ));
+        if code != Some(0) {
+            let detail = combined_detail(&stdout, &stderr);
+            return Err(Error::CommandFailed {
+                program: format!("diskutil unmountDisk {normalized}"),
+                status: code,
+                stderr: if detail.is_empty() {
+                    "volume is busy — close apps/Finder windows using it or use Force Eject"
+                        .to_string()
+                } else {
+                    detail
+                },
+            });
+        }
+    }
+
+    log(&format!("Running: diskutil eject {normalized}"));
+    let (code, stdout, stderr, timed_out, cancelled, elapsed) = run_command_with_timeout(
+        "/usr/sbin/diskutil",
+        &["eject", &normalized],
+        EJECT_TIMEOUT,
+        cancel,
+    )?;
+    if cancelled {
+        return Err(Error::Cancelled);
+    }
+    log_lines("diskutil", &stdout, log);
+    log_lines("diskutil", &stderr, log);
+    if timed_out {
+        log(&format!(
+            "diskutil eject timed out after {:.1}s",
+            elapsed.as_secs_f64()
+        ));
         return Err(Error::CommandFailed {
             program: format!("diskutil eject {normalized}"),
-            status: output.status.code(),
+            status: None,
+            stderr: format!(
+                "timed out after {}s — cancel any open Finder eject dialog and retry",
+                EJECT_TIMEOUT.as_secs()
+            ),
+        });
+    }
+    log(&format!(
+        "diskutil eject exited {:?} in {} ms",
+        code,
+        elapsed.as_millis()
+    ));
+    if code != Some(0) {
+        let detail = combined_detail(&stdout, &stderr);
+        return Err(Error::CommandFailed {
+            program: format!("diskutil eject {normalized}"),
+            status: code,
             stderr: detail,
         });
     }
+
     Ok(())
 }
 

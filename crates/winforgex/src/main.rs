@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use winforgex_core::disk::{disk_info, eject_disk, list_target_disks, DiskInfo, Filesystem};
+use winforgex_core::disk::{disk_info, eject_disk_verbose, list_target_disks, DiskInfo, Filesystem};
 use winforgex_core::error::{Error, Result};
 use winforgex_core::iso::MountedSource;
 use winforgex_core::plan::{build_write_plan, WritePlan};
@@ -51,6 +51,7 @@ struct CliArgs {
     unlock_editions: bool,
     eject: bool,
     eject_disk: Option<String>,
+    force_eject: bool,
     allow_all_disks: bool,
     dry_run: bool,
     list_disks: bool,
@@ -76,6 +77,7 @@ fn parse_args() -> Result<CliArgs> {
             unlock_editions: false,
             eject: false,
             eject_disk: None,
+            force_eject: false,
             allow_all_disks: false,
             dry_run: false,
             list_disks: false,
@@ -99,6 +101,7 @@ fn parse_args() -> Result<CliArgs> {
         unlock_editions: false,
         eject: false,
         eject_disk: None,
+        force_eject: false,
         allow_all_disks: false,
         dry_run: false,
         list_disks: false,
@@ -142,6 +145,7 @@ fn parse_args() -> Result<CliArgs> {
             "--skip-oobe" => args.skip_oobe = true,
             "--unlock-editions" => args.unlock_editions = true,
             "--eject" => args.eject = true,
+            "--force-eject" => args.force_eject = true,
             "--eject-disk" => {
                 i += 1;
                 let val = raw.get(i).ok_or_else(|| {
@@ -253,6 +257,7 @@ fn print_help() {
     println!("  --unlock-editions    Write sources/ei.cfg to unlock edition selection");
     println!("  --eject              Eject target USB drive automatically after writing");
     println!("  --eject-disk <ID>    Flush and eject a target USB drive without writing");
+    println!("  --force-eject        Force unmount before ejecting (use with --eject-disk)");
     println!("  --dry-run            Inspect ISO, WIM images, and split plan without erasing");
     println!("  --list-disks         Print available target disks (tab-separated)");
     println!("  --events             Emit structured tab-separated progress lines");
@@ -620,16 +625,49 @@ fn run() -> Result<()> {
     }
 
     if let Some(ref raw_disk) = args.eject_disk {
+        install_sigint_handler();
+        let cancel = CancelToken::new();
+        let watcher_flag = cancel.raw_flag();
+        let watcher_stop = std::sync::Arc::new(AtomicBool::new(false));
+        let watcher_stop_clone = std::sync::Arc::clone(&watcher_stop);
+        let _sig_watcher = std::thread::spawn(move || {
+            while !watcher_stop_clone.load(Ordering::Relaxed) {
+                if SIGINT_FLAG.load(Ordering::Relaxed) {
+                    watcher_flag.store(true, Ordering::Relaxed);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+
         let info = disk_info(raw_disk)?;
+        if args.events {
+            println!("LOG\tTarget: {}", sanitize_field(&info.display_name()));
+            let _ = io::stdout().flush();
+        } else {
+            println!("[info] Target: {}", info.display_name());
+        }
         if info.is_internal && !args.allow_all_disks {
+            watcher_stop.store(true, Ordering::Relaxed);
             return Err(Error::InvalidInput(format!(
                 "refusing to eject internal disk '{}'; pass --allow-all-disks to override",
                 info.bsd_name
             )));
         }
-        eject_disk(&info.bsd_name)?;
+        let events_mode = args.events;
+        let res = eject_disk_verbose(&info.bsd_name, args.force_eject, Some(&cancel), &mut |msg| {
+            if events_mode {
+                println!("LOG\t{}", sanitize_field(msg));
+            } else {
+                println!("[info] {msg}");
+            }
+            let _ = io::stdout().flush();
+        });
+        watcher_stop.store(true, Ordering::Relaxed);
+        res?;
         if args.events {
             println!("EJECTED\t{}", sanitize_field(&info.bsd_name));
+            let _ = io::stdout().flush();
         } else {
             println!("Ejected {}. Safe to unplug.", info.display_name());
         }
@@ -824,7 +862,10 @@ fn run() -> Result<()> {
         if args.eject {
             println!("PHASE\tEjecting {}", sanitize_field(&disk.bsd_name));
             let _ = io::stdout().flush();
-            match eject_disk(&disk.bsd_name) {
+            match eject_disk_verbose(&disk.bsd_name, false, None, &mut |msg| {
+                println!("LOG\t{}", sanitize_field(msg));
+                let _ = io::stdout().flush();
+            }) {
                 Ok(()) => println!("EJECTED\t{}", sanitize_field(&disk.bsd_name)),
                 Err(err) => println!("LOG\tEject failed: {}", sanitize_field(&err.to_string())),
             }
@@ -848,7 +889,9 @@ fn run() -> Result<()> {
         ))
     );
     if args.eject {
-        match eject_disk(&disk.bsd_name) {
+        match eject_disk_verbose(&disk.bsd_name, false, None, &mut |msg| {
+            println!("{} {msg}", theme.muted("[info]"));
+        }) {
             Ok(()) => println!(
                 "{}",
                 theme.green(&format!("Ejected {}. Safe to unplug.", disk.display_name()))
