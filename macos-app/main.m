@@ -161,9 +161,9 @@ static NSFont *wfxMonoDigits(CGFloat size) {
         check.lineWidth = 2.0;
         check.lineCapStyle = NSLineCapStyleRound;
         check.lineJoinStyle = NSLineJoinStyleRound;
-        [check moveToPoint:NSMakePoint(box.origin.x + 3.5, box.origin.y + 7.5)];
-        [check lineToPoint:NSMakePoint(box.origin.x + 6.5, box.origin.y + 4.0)];
-        [check lineToPoint:NSMakePoint(box.origin.x + 11.8, box.origin.y + 11.2)];
+        [check moveToPoint:NSMakePoint(box.origin.x + 3.5, box.origin.y + 8.0)];
+        [check lineToPoint:NSMakePoint(box.origin.x + 6.5, box.origin.y + 11.2)];
+        [check lineToPoint:NSMakePoint(box.origin.x + 11.8, box.origin.y + 4.3)];
         [wfxBlack() setStroke];
         [check stroke];
     } else {
