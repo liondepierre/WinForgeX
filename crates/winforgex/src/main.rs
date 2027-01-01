@@ -46,6 +46,8 @@ struct CliArgs {
     patch_win11: bool,
     allow_all_disks: bool,
     dry_run: bool,
+    list_disks: bool,
+    events: bool,
     yes: bool,
     no_color: bool,
     show_help: bool,
@@ -63,6 +65,8 @@ fn parse_args() -> Result<CliArgs> {
             patch_win11: false,
             allow_all_disks: false,
             dry_run: false,
+            list_disks: false,
+            events: false,
             yes: false,
             no_color: env::var_os("NO_COLOR").is_some(),
             show_help: false,
@@ -78,6 +82,8 @@ fn parse_args() -> Result<CliArgs> {
         patch_win11: false,
         allow_all_disks: false,
         dry_run: false,
+        list_disks: false,
+        events: false,
         yes: false,
         no_color: env::var_os("NO_COLOR").is_some(),
         show_help: false,
@@ -114,6 +120,8 @@ fn parse_args() -> Result<CliArgs> {
             "--patch-win11" => args.patch_win11 = true,
             "--allow-all-disks" => args.allow_all_disks = true,
             "--dry-run" => args.dry_run = true,
+            "--list-disks" => args.list_disks = true,
+            "--events" => args.events = true,
             "-y" | "--yes" => args.yes = true,
             "--no-color" => args.no_color = true,
             other => {
@@ -209,7 +217,9 @@ fn print_help() {
     println!("  --fs <TYPE>          Filesystem: fat32 (default) or exfat");
     println!("  --patch-win11        Patch install.wim XML in memory to bypass Win11 checks");
     println!("  --dry-run            Inspect ISO, WIM images, and split plan without erasing");
-    println!("  --allow-all-disks    Include internal/virtual disks in interactive selection");
+    println!("  --list-disks         Print available target disks (tab-separated)");
+    println!("  --events             Emit structured tab-separated progress lines");
+    println!("  --allow-all-disks    Include internal/virtual disks in selection");
     println!("  -y, --yes            Skip erase confirmation prompt");
     println!("  --no-color           Disable ANSI colors (also respects NO_COLOR env)");
     println!("  -h, --help           Show help");
@@ -477,6 +487,79 @@ fn truncate_left(s: &str, max_chars: usize) -> String {
     format!("...{tail}")
 }
 
+struct EventProgress {
+    started_at: Instant,
+    last_emit: Instant,
+}
+
+impl EventProgress {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            started_at: now,
+            last_emit: now - Duration::from_secs(1),
+        }
+    }
+}
+
+fn sanitize_field(s: &str) -> String {
+    s.replace(['\t', '\n', '\r'], " ")
+}
+
+impl ProgressSink for EventProgress {
+    fn on_event(&mut self, event: ProgressEvent) {
+        match event {
+            ProgressEvent::Phase { label } => {
+                println!("PHASE\t{}", sanitize_field(&label));
+            }
+            ProgressEvent::FileStart { name, size } => {
+                println!("START\t{}\t{size}", sanitize_field(&name));
+            }
+            ProgressEvent::FileProgress {
+                name,
+                copied,
+                file_total,
+                overall_copied,
+                overall_total,
+            } => {
+                let now = Instant::now();
+                let done = file_total > 0 && copied >= file_total;
+                if !done && now.duration_since(self.last_emit) < Duration::from_millis(50) {
+                    return;
+                }
+                self.last_emit = now;
+                let elapsed = now.duration_since(self.started_at).as_secs_f64();
+                let speed = if elapsed > 0.25 {
+                    (overall_copied as f64 / elapsed) as u64
+                } else {
+                    0
+                };
+                let remaining = overall_total.saturating_sub(overall_copied);
+                let eta = format_eta(remaining, speed as f64);
+                println!(
+                    "PROG\t{}\t{copied}\t{file_total}\t{overall_copied}\t{overall_total}\t{speed}\t{eta}",
+                    sanitize_field(&name)
+                );
+            }
+            ProgressEvent::FileDone {
+                name,
+                size,
+                overall_copied,
+                overall_total,
+            } => {
+                println!(
+                    "DONE\t{}\t{size}\t{overall_copied}\t{overall_total}",
+                    sanitize_field(&name)
+                );
+            }
+            ProgressEvent::Log { message } => {
+                println!("LOG\t{}", sanitize_field(&message));
+            }
+        }
+        let _ = io::stdout().flush();
+    }
+}
+
 fn run() -> Result<()> {
     let args = parse_args()?;
     if args.show_help {
@@ -487,11 +570,24 @@ fn run() -> Result<()> {
         println!("winforgex {VERSION}");
         return Ok(());
     }
+    if args.list_disks {
+        for d in list_target_disks(args.allow_all_disks)? {
+            println!(
+                "{}\t{}\t{}",
+                d.bsd_name,
+                d.size_bytes,
+                sanitize_field(&d.display_name())
+            );
+        }
+        return Ok(());
+    }
 
     let theme = Theme {
-        color: !args.no_color,
+        color: !args.no_color && !args.events,
     };
-    print_banner(&theme);
+    if !args.events {
+        print_banner(&theme);
+    }
 
     let iso_path = match args.iso {
         Some(p) => p,
@@ -558,14 +654,47 @@ fn run() -> Result<()> {
         }
     });
 
-    println!("{} Mounting source...", theme.bold_green(">>"));
+    if !args.events {
+        println!("{} Mounting source...", theme.bold_green(">>"));
+    } else {
+        println!("PHASE\tMounting source");
+        let _ = io::stdout().flush();
+    }
     let mounted = MountedSource::open(&iso_path)?;
     let plan = build_write_plan(mounted.path(), filesystem, patch_win11)?;
-    print_plan_summary(&theme, &plan, target_disk.as_ref());
+    if args.events {
+        let split_info = match &plan.install_image {
+            Some(img) if img.requires_split => format!("split:{} parts", img.split_part_count),
+            Some(_) => "direct".to_string(),
+            None => "none".to_string(),
+        };
+        let edition_count = plan
+            .install_image
+            .as_ref()
+            .and_then(|i| i.wim_info.as_ref())
+            .map(|w| w.images.len())
+            .unwrap_or(0);
+        println!(
+            "PLAN\t{}\t{}\t{}\t{}\t{}\t{}",
+            plan.file_count,
+            plan.dir_count,
+            plan.total_bytes,
+            plan.filesystem.label(),
+            split_info,
+            edition_count
+        );
+        let _ = io::stdout().flush();
+    } else {
+        print_plan_summary(&theme, &plan, target_disk.as_ref());
+    }
 
     if args.dry_run {
         watcher_stop.store(true, Ordering::Relaxed);
-        println!("{}", theme.green("Dry run complete. No disk modified."));
+        if args.events {
+            println!("DRYRUN_OK");
+        } else {
+            println!("{}", theme.green("Dry run complete. No disk modified."));
+        }
         return Ok(());
     }
 
@@ -586,23 +715,50 @@ fn run() -> Result<()> {
     }
 
     let started = Instant::now();
-    let mut progress = TerminalProgress::new(&theme);
-    let result = execute_write(
-        mounted.path(),
-        &disk,
-        &WriteOptions {
-            filesystem,
-            patch_win11,
-        },
-        &cancel,
-        &mut progress,
-    );
-    progress.finish();
+    let result = if args.events {
+        let mut sink = EventProgress::new();
+        execute_write(
+            mounted.path(),
+            &disk,
+            &WriteOptions {
+                filesystem,
+                patch_win11,
+            },
+            &cancel,
+            &mut sink,
+        )
+    } else {
+        let mut progress = TerminalProgress::new(&theme);
+        let res = execute_write(
+            mounted.path(),
+            &disk,
+            &WriteOptions {
+                filesystem,
+                patch_win11,
+            },
+            &cancel,
+            &mut progress,
+        );
+        progress.finish();
+        res
+    };
     watcher_stop.store(true, Ordering::Relaxed);
     mounted.detach();
 
     let summary = result?;
     let elapsed = started.elapsed();
+    if args.events {
+        println!(
+            "SUCCESS\t{}\t{}\t{}\t{}\t{}\t{}",
+            format_duration(elapsed),
+            summary.bytes_written,
+            sanitize_field(&summary.volume_path),
+            summary.files_written,
+            summary.split_parts,
+            summary.patched_images
+        );
+        return Ok(());
+    }
     println!();
     println!(
         "{} Done in {} — {} written to {}",
