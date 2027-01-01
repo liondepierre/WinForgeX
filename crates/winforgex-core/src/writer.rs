@@ -62,6 +62,9 @@ pub fn execute_write(
     let volume_path = erase_disk_mbr(target_disk, options.filesystem, &volume_name)?;
     let dest_root = Path::new(&volume_path);
 
+    // Prevent macOS Spotlight (mds) from indexing the installer USB during writes and blocking eject.
+    let _ = fs::File::create(dest_root.join(".metadata_never_index"));
+
     let avail = free_space_bytes(dest_root)?;
     if plan.total_bytes > avail {
         return Err(Error::NotEnoughSpace {

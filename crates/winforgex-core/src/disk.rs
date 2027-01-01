@@ -225,6 +225,29 @@ pub fn erase_disk_mbr(disk: &DiskInfo, filesystem: Filesystem, volume_name: &str
     Ok(format!("/Volumes/{volume_name}"))
 }
 
+pub fn eject_disk(bsd_name: &str) -> Result<()> {
+    let normalized = normalize_bsd_name(bsd_name)?;
+    let _ = Command::new("/bin/sync").status();
+    let output = Command::new("/usr/sbin/diskutil")
+        .args(["eject", &normalized])
+        .output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let detail = if !stderr.is_empty() {
+            stderr
+        } else {
+            stdout
+        };
+        return Err(Error::CommandFailed {
+            program: format!("diskutil eject {normalized}"),
+            status: output.status.code(),
+            stderr: detail,
+        });
+    }
+    Ok(())
+}
+
 pub fn normalize_bsd_name(raw: &str) -> Result<String> {
     let trimmed = raw
         .trim()

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use winforgex_core::disk::{disk_info, list_target_disks, DiskInfo, Filesystem};
+use winforgex_core::disk::{disk_info, eject_disk, list_target_disks, DiskInfo, Filesystem};
 use winforgex_core::error::{Error, Result};
 use winforgex_core::iso::MountedSource;
 use winforgex_core::plan::{build_write_plan, WritePlan};
@@ -49,6 +49,8 @@ struct CliArgs {
     disable_telemetry: bool,
     skip_oobe: bool,
     unlock_editions: bool,
+    eject: bool,
+    eject_disk: Option<String>,
     allow_all_disks: bool,
     dry_run: bool,
     list_disks: bool,
@@ -72,6 +74,8 @@ fn parse_args() -> Result<CliArgs> {
             disable_telemetry: false,
             skip_oobe: false,
             unlock_editions: false,
+            eject: false,
+            eject_disk: None,
             allow_all_disks: false,
             dry_run: false,
             list_disks: false,
@@ -93,6 +97,8 @@ fn parse_args() -> Result<CliArgs> {
         disable_telemetry: false,
         skip_oobe: false,
         unlock_editions: false,
+        eject: false,
+        eject_disk: None,
         allow_all_disks: false,
         dry_run: false,
         list_disks: false,
@@ -135,6 +141,14 @@ fn parse_args() -> Result<CliArgs> {
             "--disable-telemetry" => args.disable_telemetry = true,
             "--skip-oobe" => args.skip_oobe = true,
             "--unlock-editions" => args.unlock_editions = true,
+            "--eject" => args.eject = true,
+            "--eject-disk" => {
+                i += 1;
+                let val = raw.get(i).ok_or_else(|| {
+                    Error::InvalidInput("missing disk id after --eject-disk".to_string())
+                })?;
+                args.eject_disk = Some(val.clone());
+            }
             "--allow-all-disks" => args.allow_all_disks = true,
             "--dry-run" => args.dry_run = true,
             "--list-disks" => args.list_disks = true,
@@ -237,6 +251,8 @@ fn print_help() {
     println!("  --disable-telemetry  Disable optional Windows telemetry & tracking prompts");
     println!("  --skip-oobe          Skip EULA, OEM registration, and Wi-Fi prompt screens");
     println!("  --unlock-editions    Write sources/ei.cfg to unlock edition selection");
+    println!("  --eject              Eject target USB drive automatically after writing");
+    println!("  --eject-disk <ID>    Flush and eject a target USB drive without writing");
     println!("  --dry-run            Inspect ISO, WIM images, and split plan without erasing");
     println!("  --list-disks         Print available target disks (tab-separated)");
     println!("  --events             Emit structured tab-separated progress lines");
@@ -603,6 +619,23 @@ fn run() -> Result<()> {
         return Ok(());
     }
 
+    if let Some(ref raw_disk) = args.eject_disk {
+        let info = disk_info(raw_disk)?;
+        if info.is_internal && !args.allow_all_disks {
+            return Err(Error::InvalidInput(format!(
+                "refusing to eject internal disk '{}'; pass --allow-all-disks to override",
+                info.bsd_name
+            )));
+        }
+        eject_disk(&info.bsd_name)?;
+        if args.events {
+            println!("EJECTED\t{}", sanitize_field(&info.bsd_name));
+        } else {
+            println!("Ejected {}. Safe to unplug.", info.display_name());
+        }
+        return Ok(());
+    }
+
     let theme = Theme {
         color: !args.no_color && !args.events,
     };
@@ -788,6 +821,15 @@ fn run() -> Result<()> {
             summary.split_parts,
             summary.patched_images
         );
+        if args.eject {
+            println!("PHASE\tEjecting {}", sanitize_field(&disk.bsd_name));
+            let _ = io::stdout().flush();
+            match eject_disk(&disk.bsd_name) {
+                Ok(()) => println!("EJECTED\t{}", sanitize_field(&disk.bsd_name)),
+                Err(err) => println!("LOG\tEject failed: {}", sanitize_field(&err.to_string())),
+            }
+            let _ = io::stdout().flush();
+        }
         return Ok(());
     }
     println!();
@@ -805,6 +847,18 @@ fn run() -> Result<()> {
             summary.files_written, summary.dirs_created, summary.split_parts, summary.patched_images
         ))
     );
+    if args.eject {
+        match eject_disk(&disk.bsd_name) {
+            Ok(()) => println!(
+                "{}",
+                theme.green(&format!("Ejected {}. Safe to unplug.", disk.display_name()))
+            ),
+            Err(err) => eprintln!(
+                "{}",
+                theme.red(&format!("Warning: write succeeded, but eject failed: {err}"))
+            ),
+        }
+    }
     Ok(())
 }
 

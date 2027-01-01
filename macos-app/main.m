@@ -262,9 +262,11 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     WFXCheckbox *_telemetryCheck;
     WFXCheckbox *_skipOOBECheck;
     WFXCheckbox *_unlockEditionsCheck;
+    WFXCheckbox *_ejectWhenDoneCheck;
     WFXButton *_chooseBtn;
     WFXButton *_refreshBtn;
     WFXButton *_inspectBtn;
+    WFXButton *_ejectBtn;
     WFXButton *_startBtn;
     NSTextView *_logView;
 
@@ -280,6 +282,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     NSTimer *_elapsedTimer;
     CFAbsoluteTime _startTime;
     BOOL _running;
+    BOOL _didEject;
 }
 
 - (NSString *)enginePath {
@@ -336,7 +339,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
 }
 
 - (void)buildWindow {
-    NSRect frame = NSMakeRect(0, 0, 448, 752);
+    NSRect frame = NSMakeRect(0, 0, 448, 776);
     _window = [[NSWindow alloc] initWithContentRect:frame
                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
                                             backing:NSBackingStoreBuffered
@@ -359,26 +362,26 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     CGFloat pad = 20.0;
     CGFloat w = frame.size.width - pad * 2.0;
 
-    // Header row (y = 664..708)
-    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 664, 44, 44)];
+    // Header row (y = 688..732)
+    NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(pad, 688, 44, 44)];
     iconView.image = NSApp.applicationIconImage;
     iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
     [root addSubview:iconView];
 
     NSTextField *titleLbl = wfxLabel(@"WinForgeX", 20, wfxGreen(), YES, NSTextAlignmentLeft);
-    titleLbl.frame = NSMakeRect(pad + 54, 684, w - 54, 24);
+    titleLbl.frame = NSMakeRect(pad + 54, 708, w - 54, 24);
     [root addSubview:titleLbl];
 
     NSTextField *subLbl = wfxLabel(@"Offline · Pure Rust Core · Zero Telemetry", 11, wfxMutedGreen(), NO, NSTextAlignmentLeft);
-    subLbl.frame = NSMakeRect(pad + 54, 667, w - 54, 16);
+    subLbl.frame = NSMakeRect(pad + 54, 691, w - 54, 16);
     [root addSubview:subLbl];
 
-    // Windows Image (label y = 632..650, input y = 598..626)
+    // Windows Image (label y = 656..674, input y = 622..650)
     NSTextField *isoLbl = wfxLabel(@"Windows Image", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    isoLbl.frame = NSMakeRect(pad, 632, w, 18);
+    isoLbl.frame = NSMakeRect(pad, 656, w, 18);
     [root addSubview:isoLbl];
 
-    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 598, w - 92, 28)];
+    _isoField = [[NSTextField alloc] initWithFrame:NSMakeRect(pad, 622, w - 92, 28)];
     WFXPaddedTextFieldCell *paddedCell = [[WFXPaddedTextFieldCell alloc] initTextCell:@""];
     paddedCell.editable = YES;
     paddedCell.selectable = YES;
@@ -403,17 +406,17 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
             attributes:@{NSForegroundColorAttributeName: wfxMutedGreen(), NSFontAttributeName: wfxMono(11.5)}];
     [root addSubview:_isoField];
 
-    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 598, 84, 28) title:@"Choose..." primary:NO];
+    _chooseBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 622, 84, 28) title:@"Choose..." primary:NO];
     _chooseBtn.target = self;
     _chooseBtn.action = @selector(chooseISO:);
     [root addSubview:_chooseBtn];
 
-    // Target Device (label y = 566..584, popup y = 532..560)
+    // Target Device (label y = 590..608, popup y = 556..584)
     NSTextField *diskLbl = wfxLabel(@"Target Device (External USB Only)", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    diskLbl.frame = NSMakeRect(pad, 566, w, 18);
+    diskLbl.frame = NSMakeRect(pad, 590, w, 18);
     [root addSubview:diskLbl];
 
-    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 532, w - 92, 28)];
+    NSView *diskWrap = [[NSView alloc] initWithFrame:NSMakeRect(pad, 556, w - 92, 28)];
     diskWrap.wantsLayer = YES;
     diskWrap.layer.cornerRadius = 6.0;
     diskWrap.layer.borderWidth = 1.0;
@@ -430,51 +433,55 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     }
     [diskWrap addSubview:_diskPopup];
 
-    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 532, 84, 28) title:@"Refresh" primary:NO];
+    _refreshBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 84, 556, 84, 28) title:@"Refresh" primary:NO];
     _refreshBtn.target = self;
     _refreshBtn.action = @selector(refreshDisks:);
     [root addSubview:_refreshBtn];
 
-    // File System (label y = 500..518, control y = 468..494)
+    // File System (label y = 524..542, control y = 492..518)
     NSTextField *fsLbl = wfxLabel(@"File System", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    fsLbl.frame = NSMakeRect(pad, 500, w, 18);
+    fsLbl.frame = NSMakeRect(pad, 524, w, 18);
     [root addSubview:fsLbl];
 
     _fsControl = [NSSegmentedControl segmentedControlWithLabels:@[@"FAT32  (Auto-split >4 GB)", @"ExFAT"]
                                                   trackingMode:NSSegmentSwitchTrackingSelectOne
                                                         target:nil
                                                         action:nil];
-    _fsControl.frame = NSMakeRect(pad, 468, w, 26);
+    _fsControl.frame = NSMakeRect(pad, 492, w, 26);
     _fsControl.selectedSegment = 0;
     if (@available(macOS 10.12.2, *)) {
         _fsControl.selectedSegmentBezelColor = wfxMutedGreen();
     }
     [root addSubview:_fsControl];
 
-    // Options checkboxes (label y = 436..454, boxes y = 410..314)
+    // Options checkboxes (label y = 460..478, boxes y = 434..314)
     NSTextField *optLbl = wfxLabel(@"Options", 12, wfxGreen(), YES, NSTextAlignmentLeft);
-    optLbl.frame = NSMakeRect(pad, 436, w, 18);
+    optLbl.frame = NSMakeRect(pad, 460, w, 18);
     [root addSubview:optLbl];
 
-    _patchCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 410, w, 20)
+    _patchCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 434, w, 20)
                                                title:@"Patch Windows 11 requirements (TPM / RAM / Secure Boot)"];
     [root addSubview:_patchCheck];
 
-    _bypassMSACheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 386, w, 20)
+    _bypassMSACheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 410, w, 20)
                                                    title:@"Bypass Microsoft account (offline local account)"];
     [root addSubview:_bypassMSACheck];
 
-    _telemetryCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 362, w, 20)
+    _telemetryCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 386, w, 20)
                                                    title:@"Disable telemetry & tracking prompts"];
     [root addSubview:_telemetryCheck];
 
-    _skipOOBECheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 338, w, 20)
+    _skipOOBECheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 362, w, 20)
                                                   title:@"Skip Wi-Fi, EULA & OOBE setup screens"];
     [root addSubview:_skipOOBECheck];
 
-    _unlockEditionsCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 314, w, 20)
+    _unlockEditionsCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 338, w, 20)
                                                         title:@"Unlock all Windows editions (sources/ei.cfg)"];
     [root addSubview:_unlockEditionsCheck];
+
+    _ejectWhenDoneCheck = [[WFXCheckbox alloc] initWithFrame:NSMakeRect(pad, 314, w, 20)
+                                                       title:@"Eject USB drive when finished"];
+    [root addSubview:_ejectWhenDoneCheck];
 
     // Log console (y = 154..298, height 144)
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(pad, 154, w, 144)];
@@ -533,12 +540,18 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     [root addSubview:_overallBar];
 
     // Action buttons (y = 32..64)
-    _inspectBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad, 32, 118, 32) title:@"Inspect ISO" primary:NO];
+    _inspectBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad, 32, 112, 32) title:@"Inspect ISO" primary:NO];
     _inspectBtn.target = self;
     _inspectBtn.action = @selector(inspectAction:);
     [root addSubview:_inspectBtn];
 
-    _startBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 168, 32, 168, 32) title:@"Start" primary:YES];
+    _ejectBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + 122, 32, 96, 32) title:@"Eject" primary:NO];
+    _ejectBtn.target = self;
+    _ejectBtn.action = @selector(ejectAction:);
+    _ejectBtn.enabled = NO;
+    [root addSubview:_ejectBtn];
+
+    _startBtn = [[WFXButton alloc] initWithFrame:NSMakeRect(pad + w - 180, 32, 180, 32) title:@"Start" primary:YES];
     _startBtn.target = self;
     _startBtn.action = @selector(startOrStopAction:);
     [root addSubview:_startBtn];
@@ -612,6 +625,7 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
             if (self->_diskIDs.count == 0) {
                 [self->_diskPopup addItemWithTitle:@"No external USB drives found"];
             }
+            self->_ejectBtn.enabled = (!self->_running && self->_diskIDs.count > 0);
         });
     });
 }
@@ -623,19 +637,25 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     [alert runModal];
 }
 
+- (void)setControlsDisabled:(BOOL)disabled {
+    _isoField.enabled = !disabled;
+    _chooseBtn.enabled = !disabled;
+    _diskPopup.enabled = !disabled;
+    _refreshBtn.enabled = !disabled;
+    _fsControl.enabled = !disabled;
+    _patchCheck.enabled = !disabled;
+    _bypassMSACheck.enabled = !disabled;
+    _telemetryCheck.enabled = !disabled;
+    _skipOOBECheck.enabled = !disabled;
+    _unlockEditionsCheck.enabled = !disabled;
+    _ejectWhenDoneCheck.enabled = !disabled;
+    _inspectBtn.enabled = !disabled;
+    _ejectBtn.enabled = (!disabled && _diskIDs.count > 0);
+}
+
 - (void)setBusy:(BOOL)busy {
     _running = busy;
-    _isoField.enabled = !busy;
-    _chooseBtn.enabled = !busy;
-    _diskPopup.enabled = !busy;
-    _refreshBtn.enabled = !busy;
-    _fsControl.enabled = !busy;
-    _patchCheck.enabled = !busy;
-    _bypassMSACheck.enabled = !busy;
-    _telemetryCheck.enabled = !busy;
-    _skipOOBECheck.enabled = !busy;
-    _unlockEditionsCheck.enabled = !busy;
-    _inspectBtn.enabled = !busy;
+    [self setControlsDisabled:busy];
     _startBtn.title = busy ? @"Stop" : @"Start";
     _startBtn.primaryStyle = !busy;
     [_startBtn updateStyle];
@@ -675,6 +695,64 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
     [self runEngineWithArgs:args isDryRun:YES];
 }
 
+- (void)ejectAction:(id)sender {
+    if (_running) return;
+    NSInteger idx = _diskPopup.indexOfSelectedItem;
+    if (idx < 0 || idx >= (NSInteger)_diskIDs.count) {
+        [self appendLog:@"[error] Select a target USB drive first."];
+        return;
+    }
+    NSString *engine = [self enginePath];
+    if (!engine) {
+        [self appendLog:@"[error] Missing bundled winforgex-engine binary."];
+        return;
+    }
+    NSString *diskID = _diskIDs[(NSUInteger)idx];
+    NSString *diskTitle = _diskPopup.titleOfSelectedItem ?: diskID;
+    _running = YES;
+    [self setControlsDisabled:YES];
+    _startBtn.enabled = NO;
+    _fileLabel.stringValue = [NSString stringWithFormat:@"Ejecting %@...", diskID];
+    [self appendLog:[NSString stringWithFormat:@"[eject] Flushing and ejecting %@...", diskTitle]];
+
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSTask *task = [[NSTask alloc] init];
+        task.executableURL = [NSURL fileURLWithPath:engine];
+        task.arguments = @[@"--eject-disk", diskID, @"--events"];
+        NSPipe *outPipe = [NSPipe pipe];
+        NSPipe *errPipe = [NSPipe pipe];
+        task.standardOutput = outPipe;
+        task.standardError = errPipe;
+
+        NSData *errData = nil;
+        int status = -1;
+        @try {
+            [task launch];
+            errData = [errPipe.fileHandleForReading readDataToEndOfFile];
+            [task waitUntilExit];
+            status = task.terminationStatus;
+        } @catch (NSException *ex) {
+            errData = [ex.reason dataUsingEncoding:NSUTF8StringEncoding];
+        }
+
+        NSString *errText = errData ? [[NSString alloc] initWithData:errData encoding:NSUTF8StringEncoding] : @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_running = NO;
+            self->_startBtn.enabled = YES;
+            [self setControlsDisabled:NO];
+            if (status == 0) {
+                self->_fileLabel.stringValue = @"Ejected — safe to unplug";
+                [self appendLog:[NSString stringWithFormat:@"[ok] Ejected %@. Safe to unplug.", diskID]];
+                [self refreshDisks:nil];
+            } else {
+                NSString *trimmed = [errText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                self->_fileLabel.stringValue = @"Eject failed";
+                [self appendLog:[NSString stringWithFormat:@"[fail] %@", trimmed.length > 0 ? trimmed : @"Could not eject drive."]];
+            }
+        });
+    });
+}
+
 - (void)startOrStopAction:(id)sender {
     if (_running) {
         [self stopActiveTask];
@@ -705,6 +783,8 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
 
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:@"--iso", iso, @"--disk", diskID, @"--fs", fs, @"--yes", @"--events", nil];
     [self appendOptionFlagsTo:args];
+    if (_ejectWhenDoneCheck.state == NSControlStateValueOn) [args addObject:@"--eject"];
+    _didEject = NO;
     _fileBar.fraction = 0.0;
     _overallBar.fraction = 0.0;
     _fileStatsLabel.stringValue = @"";
@@ -790,7 +870,9 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
             } else if (isDryRun) {
                 self->_fileLabel.stringValue = @"Inspection complete";
             } else {
-                self->_fileLabel.stringValue = @"Complete";
+                if (!self->_didEject) {
+                    self->_fileLabel.stringValue = @"Complete";
+                }
                 self->_fileBar.fraction = 1.0;
                 self->_overallBar.fraction = 1.0;
                 self->_overallPctLabel.stringValue = @"100.0%";
@@ -849,6 +931,11 @@ static NSTextField *wfxLabel(NSString *text, CGFloat size, NSColor *color, BOOL 
         [self appendLog:[NSString stringWithFormat:@"[done] %@ written to %@ in %@ (%@ files, %@ SWM, %@ patched)",
                          wfxFormatBytes(bw), p[3], p[1], p[4], p[5], p[6]]];
         _timerLabel.stringValue = p[1];
+    } else if ([tag isEqualToString:@"EJECTED"] && p.count >= 2) {
+        _didEject = YES;
+        [self appendLog:[NSString stringWithFormat:@"[eject] Ejected %@. Safe to unplug.", p[1]]];
+        _fileLabel.stringValue = @"Ejected — safe to unplug";
+        [self refreshDisks:nil];
     } else if ([tag isEqualToString:@"DRYRUN_OK"]) {
         [self appendLog:@"[ok] Dry run complete. No disk modified."];
     }
